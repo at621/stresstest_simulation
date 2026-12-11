@@ -136,7 +136,9 @@ def test_the_factory_skill_offers_new_and_stays_typed_by_the_owner():
     meta = frontmatter(skill)
     assert meta["disable-model-invocation"] is True
     assert "new <idea>" in meta["argument-hint"]
-    assert "\n## new\n" in skill.read_text(encoding="utf-8")
+    text = skill.read_text(encoding="utf-8")
+    assert "\n## new\n" in text
+    assert "--out C:/tmp/factory/drafts/<slug>.json" in text, "the draft's files are named with their folder"
 
 
 # --- reading a transcript ---------------------------------------------------------------------------
@@ -632,3 +634,12 @@ def test_the_pull_request_is_written_as_github_takes_it(trail, tmp_path):
     assert result.returncode == 0, result.stderr
     assert json.loads(out.read_text(encoding="utf-8")) == {"title": TITLE, "head": "factory/issue-12", "base": "main",
                                                            "body": "Closes #12\n\nreport"}
+
+
+def test_the_command_line_writes_no_issue_without_a_title(trail, tmp_path):
+    body, out = tmp_path / "draft.md", tmp_path / "issue.json"
+    body.write_text(DRAFT, encoding="utf-8")
+    result = subprocess.run([sys.executable, "-I", str(TRAIL), "form", "--body", str(body), "--out", str(out)],
+                            capture_output=True, text=True, encoding="utf-8", check=False)
+    assert result.returncode == 4 and "title" in result.stderr
+    assert not out.exists()

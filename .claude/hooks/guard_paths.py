@@ -11,10 +11,10 @@ The software factory (.claude/skills/factory): Claude Code names a subagent in t
 agent_type. The Planner, Builder and Reviewer never run gh, and of git only the commands that read;
 only the session itself (the orchestrator) commits, pushes and writes to GitHub. The Builder edits and
 runs commands only inside its worktree under C:/tmp/factory/, and never edits the guardrails. For every
-caller, no push forces, mirrors or prunes, deletes any branch but a factory one, puts a branch onto main
-by a refspec, or carries main beside a factory branch. Paths are judged where they lead: ".." resolved,
-and the trailing dots and spaces Windows drops dropped. All of this reads the text of a command; it is
-not a sandbox.
+caller, no push to GitHub (origin) forces, mirrors or prunes, deletes any branch but a factory one, puts a
+branch onto main by a refspec, or carries anything beside a factory branch. Paths are judged where they
+lead: ".." resolved, and the trailing dots and spaces Windows drops dropped. All of this reads the text
+of a command; it is not a sandbox.
 
 Checks only path-like fields, so a file whose *content* mentions a protected path can still be
 written. Exit code 2 blocks the tool call; the message on stderr is shown to Claude.
@@ -41,7 +41,7 @@ PROTECTED = {
                                + r"bank" + END, re.IGNORECASE),
 }
 # "git grep" after any of git's own options, with or without a value: "git -C . grep".
-GIT_OPTIONS = r"\bgit(?:\.exe)?(?:\s+-\S+(?:\s+[^-\s|;&]\S*)?)*\s+"
+GIT_OPTIONS = r"\bgit(?:\.exe)?[\"']?(?:\s+-\S+(?:\s+[^-\s|;&]\S*)?)*\s+"
 GIT_GREP = re.compile(GIT_OPTIONS + r"grep\b", re.IGNORECASE)
 
 # Locked folders, in whatever checkout: a folder of the name, then a file or folder inside it.
@@ -60,7 +60,7 @@ WRAPPERS = (r"(?:\w+=\S*\s+|(?:env|command|exec|nohup|time|xargs)(?:\s+-\S+)*\s+
 GH = re.compile(COMMAND_START + WRAPPERS + r"gh(?:\.exe)?(?=[\s\"']|$)", re.IGNORECASE | re.MULTILINE)
 # gh followed by any word, behind whatever word or path: if, !, timeout, uv run, C:/Program Files/....
 # The agents never need gh, so its subcommands and aliases are not told apart.
-GH_ANYWHERE = re.compile(r"(?<![\w.-])gh(?:\.exe)?[\"']?\s+[\w-]", re.IGNORECASE)
+GH_ANYWHERE = re.compile(r"(?<![\w.-])gh(?:\.exe)?[\"']?\s+\S", re.IGNORECASE)
 # A git command: git's own options (the value of -C, -c and the like is not the verb), the verb, and
 # a look at what follows it up to the next command. Only a look, so that a git command inside this
 # one's arguments is found as well.
@@ -88,9 +88,8 @@ GIT_READS = {
 }
 # git branch lists, and shows the current branch, with these words; anything else changes a branch.
 BRANCH_FLAGS = {"--list", "-l", "-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--show-current",
-                "--no-color", "--color", "--column", "--no-column", "--ignore-case", "--omit-empty"}
-BRANCH_VALUED = {"--contains", "--no-contains", "--merged", "--no-merged", "--points-at", "--sort", "--format",
-                 "--abbrev"}
+                "--no-color", "--color", "--column", "--no-column", "--ignore-case", "--omit-empty", "--abbrev"}
+BRANCH_VALUED = {"--contains", "--no-contains", "--merged", "--no-merged", "--points-at", "--sort", "--format"}
 # A git push and a look at what follows it. main is changed only through a pull request. For every
 # caller: no forced push (an option cluster with f, --force..., a + refspec), no mirror or pruning push,
 # no deletion of anything but a factory branch, no refspec onto main ("x:main", "HEAD:refs/heads/main"),
@@ -98,6 +97,10 @@ BRANCH_VALUED = {"--contains", "--no-contains", "--merged", "--no-merged", "--po
 GIT_PUSH = re.compile(GIT_OPTIONS + r"push(?![\w-])(?=([^;&|\n]*))", re.IGNORECASE)
 MAIN = r"(?:refs/)?(?:heads/)?main"
 FACTORY_REF = re.compile(r"(?:refs/heads/)?factory/[\w./-]+")
+FACTORY_SPEC = re.compile(r"(?:refs/heads/)?factory/[\w./-]+(?::(?:refs/heads/)?factory/[\w./-]+)?")
+# The push rules guard GitHub: origin, a GitHub address, or no remote named (the upstream, origin here).
+# Another remote, such as Heroku's, deploys any branch onto its own main.
+GITHUB_REMOTE = re.compile(r"origin|.*github\.com[:/].*", re.IGNORECASE)
 PUSH_VALUED = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
 # What the Builder never edits or names in a command: the factory's own rules and checks.
 GUARDRAILS = re.compile(r"[\\/](?:\.claude|\.github|tests[\\/]+githooks)[\\/]|(?:^|[\\/])CLAUDE\.md$", re.IGNORECASE)
@@ -107,17 +110,20 @@ GUARDRAIL_NAMES = re.compile(r"\.claude\b|\.github\b|githooks|CLAUDE\.md", re.IG
 # (the home and temporary folders, $VIRTUAL_ENV and the like) and no path outside the worktree.
 BUILDER_START = re.compile(r"^\s*(?:cd|Set-Location)\s+([\"']?)(" + WORKTREE_PATH + r")[\\/]?\1\s*(?:&&|;|\n)",
                            re.IGNORECASE)
-MOVES = re.compile(r"(?<![\w./\\-])(?:cd|pushd|popd|chdir|Set-Location|Push-Location|Pop-Location|sl)"
+MOVES = re.compile(r"(?<![\w./%-])(?:cd|pushd|popd|chdir|Set-Location|Push-Location|Pop-Location|sl)"
                    r"(?![\w./\\-])", re.IGNORECASE)
-TEST_NAME = re.compile(r"(?:^|\s)-[km]\s+[\"']?$")  # pytest -k cd, python -m ...: a name, not a move
+TEST_NAME = re.compile(r"(?:^|\s)-[km][ \t]+[\"']?$")  # pytest -k cd, python -m ...: a name, not a move
+# Naming the worktree's parent without "..".
+PARENT_BY_NAME = re.compile(r"(?<![\w-])(?:dirname|Split-Path)(?![\w-])", re.IGNORECASE)
 PARENT = re.compile(r"(?<![\w.])\.\.(?![\w.])")
 # ~, an environment variable (bash: a name that starts with a capital or _; PowerShell: $env:, $home,
 # $pshome, $profile; cmd: %NAME% before a slash or the end). $PWD is the worktree itself.
-VARIABLE = re.compile(r"(?:^|[\s\"'=:])~|\$\{?(?!PWD\b)[A-Z_]\w*|(?i:\$env:|\$\{?(?:home|pshome|profile)\b)"
-                      r"|%[A-Za-z_]\w*%(?=[\\/\s\"']|$)")
+NO_PATH = r"(?i:PWD|LASTEXITCODE|PIPESTATUS|RANDOM|SECONDS|LINENO|BASHPID|True|False|Null|PSItem|Matches|Args|_)\b"
+VARIABLE = re.compile(r"(?:^|[\s\"'=:])~|\$\{?(?!" + NO_PATH + r")[A-Z_]\w*"
+                      r"|(?i:\$\{?env:|\$\{?(?:home|pshome|profile)\b)|%[A-Za-z_]\w*%(?=[\\/\s\"']|$)")
 # An absolute path: C:/x or C:\x, /x (Git Bash: /c/x, /tmp/x), //server/x, \x\y (the drive's root).
 ABSOLUTE = re.compile(r"(?<![\w])[A-Za-z]:[\\/][^\s\"';&|<>]*"
-                      r"|(?<![\w.:/\\-])/(?:[^\s\"';&|<>]+|(?=\s*(?:$|[;&|)])))"
+                      r"|(?<![\w.:/\\-])/[^\s\"';&|<>]+|(?<![\w.:/\\-])(?<!\d\s)(?<!\d)/(?=[\s;&|)]|$)"
                       r"|(?<![\w.:/\\-])\\\\?[A-Za-z][^\s\"';&|<>]*\\[^\s\"';&|<>]*")
 DEVICES = {"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/stdin"}
 
@@ -164,7 +170,9 @@ def git_writes(command: str) -> str:
 def push_problem(command: str) -> str:
     """What a git push in the text would do that only a pull request may, or that no one does: ''."""
     for found in GIT_PUSH.finditer(command):
-        words, refs, options, value_next = [word.strip("\"'") for word in found.group(1).split()], [], [], False
+        # Quotes and backslashes anywhere in a word go, as the shell takes them away: x:"main" is x:main.
+        words = [re.sub(r"[\"'\\]", "", word) for word in found.group(1).split()]
+        refs, options, value_next = [], [], False
         for word in words:
             if value_next:
                 value_next = False
@@ -177,9 +185,13 @@ def push_problem(command: str) -> str:
         longs = [option.split("=", 1)[0] for option in options if option.startswith("--")]
 
         def given(name: str, longs: list[str] = longs) -> bool:
-            return any(len(flag) > 3 and name.startswith(flag) for flag in longs)  # git takes "--del"
+            return any(len(flag) > 2 and name.startswith(flag) for flag in longs)  # git takes "--del", "--m"
 
+        if refs and not GITHUB_REMOTE.fullmatch(refs[0]):
+            continue
         specs = refs[1:]  # the first is the remote
+        if re.search(r"mirror", found.group(0), re.IGNORECASE):  # git -c remote.origin.mirror=true push
+            return "a mirror or pruning push"
         if "f" in short or any(given(name) for name in ("--force", "--force-with-lease", "--force-if-includes")) \
                 or any(spec.startswith("+") for spec in specs):
             return "a forced push"
@@ -190,8 +202,9 @@ def push_problem(command: str) -> str:
             return "a deletion of a branch that is not a factory branch"
         if any(re.fullmatch(r"\S*:" + MAIN, spec, re.IGNORECASE) for spec in specs):
             return "a refspec onto main"
-        if any(re.fullmatch(MAIN, spec, re.IGNORECASE) for spec in specs) and any("factory/" in s for s in specs):
-            return "a push of main alongside a factory branch"
+        if any("factory/" in spec for spec in specs) and not all(FACTORY_SPEC.fullmatch(spec.lstrip(":"))
+                                                                for spec in specs):
+            return "a push of another branch, HEAD or a pattern beside a factory branch"
     return ""
 
 
@@ -205,8 +218,8 @@ def outside_worktree(command: str) -> str:
     rest = command[start.end():]
     if any(not TEST_NAME.search(rest[:found.start()]) for found in MOVES.finditer(rest)):
         return "move into the worktree once, at the start, and nowhere else (cd -, pushd and the like included)"
-    if PARENT.search(rest):
-        return "name no folder above the worktree (..)"
+    if PARENT.search(rest) or PARENT_BY_NAME.search(rest):
+        return "name no folder above the worktree (.., dirname, Split-Path)"
     if VARIABLE.search(rest):
         return "name no home folder (~) and no environment variable that holds a path, such as $TEMP or $VIRTUAL_ENV"
     for path in ABSOLUTE.findall(rest):

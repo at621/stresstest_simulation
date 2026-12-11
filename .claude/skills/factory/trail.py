@@ -561,6 +561,9 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"fields": fields, "automatic": automatic(fields), "author": login(data),
                           "missing": [name for name in ("What", "Why", "Done when") if not fields.get(name)]}))
     elif args.command == "form":
+        if args.out and not args.title_file:
+            print("refused: --out writes the issue, so it needs --title-file", file=sys.stderr)
+            return 4
         body = Path(args.body).read_text(encoding="utf-8")
         title = Path(args.title_file).read_text(encoding="utf-8").strip() if args.title_file else None
         checked = check_form(body, form_options(), title)

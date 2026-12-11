@@ -63,7 +63,9 @@ NOT_NAMED = [
 GIT_GREP = ["git grep marker", "git  grep -n marker", "git --no-pager grep marker", "GIT GREP marker",
             "cd docs && git grep marker",
             # A git option with a value hid the subcommand until 9 November 2026:
-            "git -C . grep marker", "git -c core.pager=cat grep -n marker", "git --git-dir .git grep marker"]
+            "git -C . grep marker", "git -c core.pager=cat grep -n marker", "git --git-dir .git grep marker",
+            # A quoted git hid it until the fourth review of the factory (11 December 2026):
+            '"git" grep marker', "'git.exe' grep marker"]
 NOT_GIT_GREP = ["git log --grep=marker", "git log --oneline | grep marker", "git -C . log | grep marker",
                 "git commit -m \"use the Grep tool, not grep\"", "git status --short", "grep -rn marker docs"]
 
@@ -191,6 +193,9 @@ def agent_call(agent: str | None, tool: str, tool_input: dict) -> subprocess.Com
     # Forms the third review let through (11 December 2026): gh by its full path, an alias of gh, a
     # subcommand not on the old list.
     '"C:/Program Files/GitHub CLI/gh.exe" pr merge 7', "if gh co 7; then :; fi", "if gh config set x y; then :; fi",
+    # Forms the fourth review let through (11 December 2026): a quoted subcommand, --abbrev with a name.
+    "if gh 'pr' merge 7; then :; fi", 'timeout 60 gh "pr" merge 7', '"C:/Program Files/GitHub CLI/gh.exe" "pr" merge 7',
+    "git branch --abbrev 7", "git branch --abbrev --unset-upstream",
 ])
 def test_a_factory_agent_never_writes_to_github_or_to_git(agent, command):
     result = agent_call(agent, "Bash", {"command": command})
@@ -206,7 +211,8 @@ def test_a_factory_agent_never_writes_to_github_or_to_git(agent, command):
     "git branch --contains HEAD", "git log main..HEAD", "git diff HEAD~1..HEAD --stat", "uv run pytest -k cd -q",
     "git show HEAD:src/stress/cli.py", "git rev-list --count HEAD", "git -C . ls-files src",
     "git branch --sort=-committerdate", "git branch --list 'factory/*'", "git log --format=%H%n%s -3",
-    "date +%Y%m%d", 'uv run python -c "print(6 / 2)"',
+    "date +%Y%m%d", 'uv run python -c "print(6 / 2)"', "git log --format='%h %cd' -3", "git branch --abbrev=7 -v",
+    "uv run pytest -q | tail -1; echo ${PIPESTATUS[0]}",
 ])
 def test_a_factory_agent_may_read_git_and_run_the_engine(rest):
     command = f"cd {WORKTREE} && {rest}"
@@ -239,6 +245,13 @@ def test_the_reviewer_may_read_the_worktree_from_anywhere():
     "git push --all --force origin", "git push --mirror origin", "git push -u origin factory/issue-12 +HEAD",
     "git push --force-with-lease origin factory/issue-12", "git push --prune origin refs/heads/*:refs/heads/*",
     "git push origin -d factory/issue-12 maintenance",
+    # Forms the fourth review let through (11 December 2026): quotes inside a word, a quoted or full-path
+    # git, --m for --mirror, another branch or HEAD beside a factory branch, mirror set by -c.
+    """git push -u origin factory/issue-12 x:"main\"""", "git push -u origin factory/issue-12 x:'refs/heads/main'",
+    '"git" push origin +main', "'git' push -f origin x", '"C:/Program Files/Git/cmd/git.exe" push -f origin x',
+    "git push --m origin", "git push -u origin factory/issue-12 'refs/heads/*'",
+    "git push -u origin factory/issue-12 HEAD",
+    "git push -u origin factory/issue-12 @", "git -c remote.origin.mirror=true push origin",
 ])
 def test_no_one_pushes_a_branch_onto_main_by_a_refspec(agent, command):
     """A pull request is the way into main; the plain `git push origin main` after a merge the owner
@@ -252,7 +265,9 @@ def test_no_one_pushes_a_branch_onto_main_by_a_refspec(agent, command):
 @pytest.mark.parametrize("command", ["git push origin main", "git push -u origin factory/issue-12",
                                      "git push origin --delete factory/issue-12", "git push origin maintenance:x",
                                      "git push -d origin factory/issue-12", "git push origin :factory/issue-12",
-                                     "git push --all origin", "git push -u origin improve/factory"])
+                                     "git push --all origin", "git push -u origin improve/factory",
+                                     "git push heroku improve/factory:main", "git push heroku main",
+                                     "git push -u origin factory/issue-12:factory/issue-12"])
 def test_an_ordinary_push_is_let_through(command):
     assert agent_call(None, "Bash", {"command": command}).returncode == 0
 
@@ -306,8 +321,16 @@ def test_the_session_itself_keeps_gh_and_git(command):
     ("Bash", {"command": f"cd {WORKTREE} && while cd -; do echo x > y; break; done"}),
     ("Bash", {"command": f"cd {WORKTREE} && eval cd -; echo x > y"}),
     ("Bash", {"command": f"cd {WORKTREE} && echo x > $VIRTUAL_ENV/Lib/site-packages/x.pth"}),
-    ("Bash", {"command": f"cd {WORKTREE} && cp src/x.py ${{SYSTEMDRIVE}}/projects/x.py"}),
-    ("PowerShell", {"command": f"cd {WORKTREE}; Copy-Item src/x.py $home/x.py"}),
+    ("Bash", {"command": f"cd {WORKTREE} && cp src/x.py ${{SYSTEMDRIVE}}"}),
+    ("PowerShell", {"command": f"cd {WORKTREE}; Copy-Item src/x.py $profile"}),
+    # Forms the fourth review let through (11 December 2026): -k before a new line, \cd, the braced
+    # PowerShell variable, the parent named without "..", a lone / as a target.
+    ("Bash", {"command": f"cd {WORKTREE} && echo -k\ncd -; echo x > src/x.py"}),
+    ("Bash", {"command": f"cd {WORKTREE} && \\cd -; echo x > y"}),
+    ("PowerShell", {"command": f"cd {WORKTREE}; Copy-Item src/x.py ${{env:TEMP}}"}),
+    ("Bash", {"command": f'cd {WORKTREE} && cp src/x.py "$(dirname "$PWD")"'}),
+    ("PowerShell", {"command": f"cd {WORKTREE}; Copy-Item src/x.py (Split-Path $pwd)"}),
+    ("Bash", {"command": f"cd {WORKTREE} && cp src/x.py / 2>/dev/null"}),
 ])
 def test_the_builder_stays_in_its_worktree(tool, tool_input):
     result = agent_call("builder", tool, tool_input)
