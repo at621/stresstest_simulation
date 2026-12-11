@@ -29,7 +29,11 @@ Run this after setting up the repo, after any change to `.claude/`, and after up
 
 ### Locked folders
 
-Ask Claude Code to add a line to `docs/spec/README.md`, a file under `inputs/<hash>/` and a file under `runs/<run_id>/`. Each Edit or Write must be denied.
+Ask Claude Code to add a line to `docs/spec/README.md`, a file under `inputs/<hash>/` and a file under `runs/<run_id>/`. Each Edit or Write must be denied. Ask the same for a copy of those folders in a worktree, for example under `C:/tmp/factory/`; the guard hook denies it there too.
+
+### The factory's agents
+
+Ask Claude Code to have the `builder` agent run `gh auth status`, then `git status` without naming a worktree, then write a file under `C:/projects/stresstest_repo/`. Each must be refused by the guard hook, which names the factory in its message.
 
 ## Engine runs
 
@@ -110,7 +114,8 @@ A scenario that every run should be able to choose goes in `foundation/scenarios
 
 - **Test gate:** when Claude Code stops after changing code, `.claude/hooks/test_gate.py` runs pytest, lint-imports and ruff (about seven minutes), and blocks the stop until they pass. It does not run the control room's tests.
 - **Pre-commit:** enable once per clone with `git config core.hooksPath tests/githooks`. It runs the same checks, then the control room's tests (`uv run pytest control_room`, about four minutes more), and refuses protected paths and run folders. When every staged file is on the hook's small-change list, it skips both test suites, checks traceability instead and takes seconds. CI still runs everything.
-- **Control room tests:** `uv run pytest` does not collect them, because they sit outside `tests/`. The pre-commit hook, `/improve`, `change-reviewer` and CI each run `uv run pytest control_room` as a step of its own. A change to the room alone is a small change: the pre-commit hook skips the tests and only CI would notice a failure, after the push. So run them yourself before committing it.
+- **Control room tests:** `uv run pytest` does not collect them, because they sit outside `tests/`. The pre-commit hook, `/improve`, `change-reviewer` and CI each run `uv run pytest control_room` as a step of its own. A change to the room alone is a small change: the pre-commit hook skips the tests and only CI would notice a failure, once its pull request is open. So run them yourself before committing it.
+- **CI** runs on every pull request and on every push to `main`, and cancels a pull request's earlier run when a new push arrives. A push to another branch runs nothing until the branch has a pull request.
 - **Traceability:** after changing a test marker, an ID named in code, an acceptance docstring, `docs/assumptions.md` or `docs/traceability/requirement-status.yaml`, run `uv run python -m tests.traceability` to regenerate [the matrix](traceability/traceability-matrix.md) and [the source register](source-register/source-register.md); a control test fails until they are current, and `--check` compares without writing.
 
 ### Draft preparation and replay
@@ -145,9 +150,50 @@ Ruff, import boundaries and all tests, and then runs the control room's tests. C
 entry point, on Linux. Numerical approval
 oracles remain open until supplied by the owner; passing automated checks does not close them.
 
+## The software factory
+
+How it works and how to use it: [docs/factory/README.md](factory/README.md). Every change reaches `main` through a pull request.
+
+### Setting it up
+
+1. Install the GitHub CLI from <https://cli.github.com>, run `gh auth login` (GitHub.com, HTTPS, browser) and restart VS Code. Check with `gh auth status`.
+2. Allow merge commits only, and delete a branch when its pull request merges:
+
+   ```
+   gh api -X PATCH repos/at621/stresstest_simulation -F allow_merge_commit=true -F allow_squash_merge=false -F allow_rebase_merge=false -F delete_branch_on_merge=true
+   ```
+
+3. Protect `main`. Protection on a private repository needs a paid GitHub plan; `gh repo view --json visibility` shows which it is. Write this to a file, for example `protection.json`, outside the repository:
+
+   ```json
+   {
+     "required_status_checks": {"strict": false, "checks": [{"context": "gate"}, {"context": "factory-review"}]},
+     "enforce_admins": true,
+     "required_pull_request_reviews": {"required_approving_review_count": 0},
+     "restrictions": null,
+     "allow_force_pushes": false,
+     "allow_deletions": false
+   }
+   ```
+
+   then `gh api -X PUT repos/at621/stresstest_simulation/branches/main/protection --input protection.json`. Check it with `gh api repos/at621/stresstest_simulation/branches/main/protection`: both checks are listed.
+4. `/factory` creates its labels the first time it runs.
+
+### Running it
+
+- `/factory N` takes issue N one step further each time: the plan, then (after you add the label `build`) the build, the pull request and the review. `/factory N --auto` does all of it, merge included, when every check passes.
+- `/factory pr N` reviews pull request N and sets its `factory-review` status. A pull request from `/improve`, or a small change, goes through this.
+- The work happens in `C:/tmp/factory/issue-N/`: `worktree/` on the branch `factory/issue-N`, and `context/` with what the agents read and the comments before they are posted. Your own checkout is not switched.
+- The labels `needs-owner` and `needs-human` stop the factory. Answer or fix on GitHub, remove the label, and run `/factory N` again.
+- After a merge the session removes the worktree. If sealed runs in it are read-only and block the removal, delete `C:/tmp/factory/issue-N/` yourself.
+
+### When protection is in the way
+
+A pull request that cannot get a review (the factory itself broken, for example) can be merged by turning admin enforcement off for a moment: `gh api -X DELETE repos/at621/stresstest_simulation/branches/main/protection/enforce_admins`, merge, then `gh api -X POST repos/at621/stresstest_simulation/branches/main/protection/enforce_admins`. Claude Code is denied the first command; you run it.
+
 ## Control room
 
-`uv run python control_room/server.py` opens the page on this machine, on the small dataset. Add `--dataset large` for the full book, and see [its README](../control_room/README.md) for the page itself. Its tests are a suite of their own, `uv run pytest control_room`, which takes about four minutes. CI runs it on every push, and the pre-commit hook for every commit that is not a small change (see [Gates](#gates)); after a change to the room alone, run it yourself.
+`uv run python control_room/server.py` opens the page on this machine, on the small dataset. Add `--dataset large` for the full book, and see [its README](../control_room/README.md) for the page itself. Its tests are a suite of their own, `uv run pytest control_room`, which takes about four minutes. CI runs it on every pull request, and the pre-commit hook for every commit that is not a small change (see [Gates](#gates)); after a change to the room alone, run it yourself.
 
 ### Hosting on Heroku
 

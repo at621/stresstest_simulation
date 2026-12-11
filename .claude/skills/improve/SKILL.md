@@ -1,6 +1,6 @@
 ---
 name: improve
-description: Make one major improvement to the working stress engine or its one-off steps (a fix, a new capability, a refactor, a parameter or input-set change) on its own branch, once the user has approved its scope. Tests first, then the gate, then a full run compared against the last one, then approval by the change-reviewer agent. Use when asked to fix, change, extend or refactor the engine (for example "/improve add a CSV export of the charges"), not for a small change as CLAUDE.md defines it.
+description: Make one major improvement to the working stress engine or its one-off steps (a fix, a new capability, a refactor, a parameter or input-set change) on its own branch, once the user has approved its scope. Tests first, then the gate, then a full run compared against the last one, then a pull request approved by the change-reviewer agent. The /factory skill does the same from a GitHub issue, with the work split between agents on different models. Use when asked to fix, change, extend or refactor the engine (for example "/improve add a CSV export of the charges"), not for a small change as CLAUDE.md defines it.
 ---
 
 # Make one improvement
@@ -61,7 +61,7 @@ uv run stress compare --base runs/<baseline> --new runs/<new>
 
 ## 6. Review and record
 
-1. Ask the `change-reviewer` agent to review the change. Give it what the change is meant to do, the files you changed, and the two run folders. Address every finding marked blocking, then ask again.
+1. Push the branch and open a pull request against `main` (`gh pr create --base main --title ... --body-file ...`, saying what the change is meant to do). Then have it reviewed as the "pr N" section of `.claude/skills/factory/SKILL.md` describes: read that section and follow it. The `change-reviewer` agent reviews in factory mode, its verdict is posted on the pull request and the `factory-review` status is set, which protected `main` requires. Address every finding marked blocking, push, and review again.
 2. Record any new assumption in `docs/assumptions.md` and any conflict with the design in its "Conflicts" section. If an owner item in `docs/architecture.md` §6 is resolved or a new one arises, update the list.
 3. When behaviour or commands change, update `README.md` and `docs/runbook.md`.
-4. Tell the user what changed, the gate outcome and the effect on results. Merge into `main` only with their explicit permission.
+4. Tell the user what changed, the gate outcome, the effect on results and the pull request's link. It merges on GitHub, only with their explicit permission.
