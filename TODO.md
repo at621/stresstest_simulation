@@ -22,6 +22,7 @@ The factory (`/factory`, [docs/factory/README.md](docs/factory/README.md)) is bu
 - [ ] First run, manual path: file "R3: block a blank `snapshot_date`" (the input-checks item below) with the form, run `/factory N`, approve with `build`, merge. Check that the three comments name three models, each with an action log.
 - [ ] First run, automatic path: a small change with Approvals "Automatic".
 - [ ] Run the protection check's new step for the factory's agents ([runbook](docs/runbook.md#the-factorys-agents)).
+- [ ] Decide whether an automatic run may also run `uv sync --frozen`, `mkdir -p C:/tmp/factory/...` and the Builder's checks (`uv run pytest`, `uv run ruff check`, `uv run lint-imports`) without a prompt. Today `.claude/settings.json` does not allow them, because they run code the Builder wrote, so a session whose permission mode asks can stop at a prompt mid-run (A47).
 
 ## At the next input-set rebuild
 

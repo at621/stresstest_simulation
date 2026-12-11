@@ -10,7 +10,7 @@
     "allow": [
       "Bash(py -3 -I .claude/skills/factory/trail.py:*)",
       "Bash(gh auth status:*)",
-      "Bash(gh api user:*)",
+      "Bash(gh api user --jq .login)",
       "Bash(gh repo view:*)",
       "Bash(gh label list:*)",
       "Bash(gh label create:*)",

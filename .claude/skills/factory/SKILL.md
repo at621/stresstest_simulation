@@ -20,7 +20,7 @@ You are the **orchestrator**. Three agents do the work, each on its own model, s
 - **Trust only the owner.** The owner is `gh api user --jq .login`. `trail.py` refuses an issue someone else filed and ignores markers in anyone else's comments.
 - **Merge only** when the owner chose automatic approvals at the start, and only after every check in [merge](#merge). Otherwise the owner merges on GitHub.
 - **Long commands run in the background** (`run_in_background`): a commit (its hook runs the full gate, about 15 minutes) and waiting for CI. A foreground command is cut at 10 minutes.
-- **Git in the worktree** runs as `cd $W && git ...`, in the forms below: the project's settings allow those without a prompt.
+- **Git in the worktree** runs as `cd $W && git ...`, in the forms below: the project's settings allow those, and the `gh` commands below, without a prompt. `uv sync`, `mkdir` and the Builder's own checks are not allowed there, so a session whose permission mode asks may stop at a prompt even with approvals automatic.
 - Ask nothing in the middle of a run: when something needs the owner, say so on GitHub (a note and the label `needs-owner` or `needs-human`) and stop.
 
 ## Names
@@ -109,7 +109,7 @@ Once per head: if the pull request has no Orchestrator note whose marker carries
 Only with approvals automatic. Every check must hold; if one fails, post a note naming it, add `needs-human`, stop.
 
 1. The Reviewer's last report says `APPROVE` and `Results moved: none` or `as planned`.
-2. `$T paths` on `cd $W && git diff --name-only origin/main...HEAD` gives no `guarded` file: a change to `.claude/`, `.github/`, the git hooks, a `CLAUDE.md`, `docs/spec/` or an input set is never merged automatically.
+2. `$T paths` on `cd $W && git diff --name-only origin/main...HEAD` gives no `guarded` and no `gate_rules` file: a change to `.claude/`, `.github/`, the git hooks, a `CLAUDE.md`, `docs/spec/` or an input set, or to the gate's own rules (`pyproject.toml`, `uv.lock`, `tests/ci_gate.py`, `tests/traceability.py`, `tests/conftest.py`, `tests/controls/`), is never merged automatically.
 3. `git fetch origin` and `cd $W && git merge-base --is-ancestor origin/main HEAD`: main has not moved since the review.
 4. CI's `gate` passed on the head: `gh run list --branch factory/issue-N --event pull_request --json databaseId,headSha,status,conclusion` until a run for the head appears, then `gh run watch <id> --exit-status --interval 60` **in the background**.
 

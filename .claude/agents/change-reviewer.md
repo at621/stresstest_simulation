@@ -54,7 +54,7 @@ When the caller is the `/factory` skill, it gives you a pull request number, a w
 4. For a change to code: `uv run stress compare --base <base run> --new <head run>`, from the worktree.
 5. Last, `<context>/builder.md`: the Builder's own account. Read it after you have formed your view, and check its claims rather than take them.
 
-You never run `gh` or a git command that writes, and you never edit a file; the guard hook refuses them.
+You never run `gh`, you run of git only the commands that read, and you never change a file. The guard hook refuses `gh` and any git command outside the reading ones.
 
 For a **small change** (every changed file is in `control_room/`, `docs/` outside `docs/spec/`, `README.md`, `TODO.md`, `CLAUDE.md` or `Procfile`, as the commit hook counts it): a light review. There are no run folders; check that the change does what the issue asks and nothing else, that it changes no result and makes no new claim about what the engine does, and that the wording is right.
 

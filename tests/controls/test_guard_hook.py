@@ -183,6 +183,11 @@ def agent_call(agent: str | None, tool: str, tool_input: dict) -> subprocess.Com
     "git rm src/x.py", "git mv a b", "git apply fix.diff", "git remote add other url", "git gc",
     "git notes add -m x", "git submodule update", "git clone url", "git init", "git.exe push",
     "git reflog expire --all", "git stash drop", "git --no-pager push origin main",
+    # Forms the second review let through (11 December 2026): gh behind any word, a git alias, a
+    # git command inside another, a remote added behind -v, a quoted git.
+    "if gh pr merge 7; then :; fi", "! gh pr view 7", "timeout 60 gh pr merge 7", "uv run gh api user",
+    "git -c alias.p=push p origin x", "git remote -v add evil url", "git diff x $(git push origin y)",
+    "git -C x -c core.y=z push", '"git" push origin x', "git ci -m x",
 ])
 def test_a_factory_agent_never_writes_to_github_or_to_git(agent, command):
     result = agent_call(agent, "Bash", {"command": command})
@@ -195,6 +200,8 @@ def test_a_factory_agent_never_writes_to_github_or_to_git(agent, command):
     "echo 'use gh later' > notes.txt", "uv run stress run --inputs x", "git branch --show-current", "git branch",
     "git branch -a -v", "git worktree list", "git stash list", "git config --get user.name", "git remote -v",
     "git remote", "git reflog", "git notes list", "git tag --list", "git log --oneline -5",
+    "git branch --contains HEAD", "git log main..HEAD", "git diff HEAD~1..HEAD --stat", "uv run pytest -k cd -q",
+    "git show HEAD:src/stress/cli.py", "git rev-list --count HEAD", "git -C . ls-files src",
 ])
 def test_a_factory_agent_may_read_git_and_run_the_engine(rest):
     command = f"cd {WORKTREE} && {rest}"
@@ -215,10 +222,17 @@ def test_the_reviewer_may_read_the_worktree_from_anywhere():
     "git push -u origin factory/issue-12:main", "git push origin HEAD:main", "git push origin +HEAD:main",
     "cd C:/tmp/factory/issue-12/worktree && git push origin factory/issue-12:refs/heads/main",
     "git -C x push origin x:main --force",
+    # Forms the second review let through (11 December 2026): the prefix rules in settings.json
+    # allow `git push -u origin factory/...` and `git push origin --delete factory/...` without a
+    # prompt, whatever follows.
+    "git push origin :main", "git push origin --delete main", "git push -d origin main", "git push origin +main",
+    "git push -u origin factory/issue-12 main", "git push -u origin factory/issue-12 +main",
+    "git push origin --delete factory/issue-12 main", "git push origin x:heads/main", "git push origin main --force",
 ])
 def test_no_one_pushes_a_branch_onto_main_by_a_refspec(agent, command):
     """A pull request is the way into main; the plain `git push origin main` after a merge the owner
-    permitted stays possible."""
+    permitted stays possible. Deleting main, forcing it, or pushing it alongside a factory branch does
+    not."""
     result = agent_call(agent, "Bash", {"command": command})
     assert result.returncode == 2 and "main" in result.stderr, (agent, command, result.stderr)
 
@@ -257,6 +271,20 @@ def test_the_session_itself_keeps_gh_and_git(command):
     ("Bash", {"command": f"cd {WORKTREE} && ls ~/.ssh"}),
     ("Bash", {"command": f"cd {WORKTREE} && cat $HOME/x"}),
     ("PowerShell", {"command": f"cd {WORKTREE}; Set-Location C:/"}),
+    # Forms the second review let through (11 December 2026): ".." inside a path, a Git Bash path,
+    # the home or temporary folder by a variable, a move behind builtin.
+    ("Bash", {"command": f"cd {WORKTREE} && echo x > src/../../../../../projects/stresstest_repo/src/x.py"}),
+    ("Edit", {"file_path": f"{WORKTREE}/../../../../projects/stresstest_repo/src/x.py", "old_string": "a",
+              "new_string": "b"}),
+    ("Write", {"file_path": WORKTREE.replace("/", "\\") + r"\..\context\plan.md", "content": "x"}),
+    ("Bash", {"command": f"cd {WORKTREE} && cp src/x.py /tmp/x.py"}),
+    ("Bash", {"command": f"cd {WORKTREE} && cp src/x.py $USERPROFILE/x.py"}),
+    ("Bash", {"command": f"cd {WORKTREE} && cp src/x.py ${{TEMP}}/x.py"}),
+    ("PowerShell", {"command": f"cd {WORKTREE}; Copy-Item src/x.py %APPDATA%/x.py"}),
+    ("PowerShell", {"command": f"cd {WORKTREE}; Copy-Item src\\x.py \\projects\\stresstest_repo\\src\\x.py"}),
+    ("Bash", {"command": f"cd {WORKTREE} && cp src/x.py //server/share/x.py"}),
+    ("Bash", {"command": f"cd {WORKTREE} && builtin cd / && echo x > projects/x.py"}),
+    ("Bash", {"command": f'cd {WORKTREE} && bash -c "cd /c/projects && echo x > y"'}),
 ])
 def test_the_builder_stays_in_its_worktree(tool, tool_input):
     result = agent_call("builder", tool, tool_input)
@@ -275,6 +303,9 @@ def test_the_builder_stays_in_its_worktree(tool, tool_input):
     ("Bash", {"command": f"cd {WORKTREE}; uv run stress compare --base runs/a --new runs/b"}),
     ("PowerShell", {"command": f"cd {WORKTREE}; Get-ChildItem src"}),
     ("Read", {"file_path": "C:/projects/stresstest_repo/CLAUDE.md"}),
+    ("Write", {"file_path": f"{WORKTREE}/src/stress/../stress/x.py", "content": "x"}),
+    ("Bash", {"command": f"cd {WORKTREE} && uv run pytest tests/unit -q 2>&1 | tail -5"}),
+    ("Bash", {"command": f"cd {WORKTREE} && cat {WORKTREE}/src/x.py >/dev/null"}),
 ])
 def test_the_builder_works_freely_inside_its_worktree(tool, tool_input):
     result = agent_call("builder", tool, tool_input)
@@ -285,6 +316,7 @@ def test_the_builder_works_freely_inside_its_worktree(tool, tool_input):
 @pytest.mark.parametrize("path", [
     f"{WORKTREE}/.claude/settings.json", f"{WORKTREE}/.github/workflows/quality.yml", f"{WORKTREE}/CLAUDE.md",
     f"{WORKTREE}/src/stress/ecl/CLAUDE.md", f"{WORKTREE}/tests/githooks/pre-commit",
+    f"{WORKTREE}/src/../.claude/settings.json",
 ])
 def test_the_builder_leaves_the_guardrails_alone(path):
     result = agent_call("builder", "Write", {"file_path": path, "content": "x"})
@@ -305,6 +337,7 @@ def test_the_builder_names_no_guardrail_in_a_command(rest):
     f"{WORKTREE}/docs/spec/README.md", f"{WORKTREE}/inputs/5a296ffe0e198705/facilities.parquet",
     WORKTREE.replace("/", "\\") + r"\runs\20261211T1938Z-core-d2c85c3f\manifest.json",
     "C:/projects/stresstest_repo/.claude/worktrees/agent-1/docs/spec/oracles/AT-01.yaml",
+    f"{WORKTREE}/docs/x/../spec/README.md",
 ])
 def test_locked_folders_are_locked_in_every_checkout(agent, path):
     """The deny rules in .claude/settings.json are anchored to the project root; worktrees elsewhere

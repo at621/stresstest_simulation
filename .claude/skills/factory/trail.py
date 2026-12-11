@@ -3,26 +3,29 @@
 Used by the /factory skill (SKILL.md beside this file). Standard library only; run it with
 `py -3 -I .claude/skills/factory/trail.py <command> ...` from the repository root.
 
-- `comment`: builds an agent's comment from its own transcript. The report is the agent's last text,
-  word for word; the header names the model the transcript shows, and the comment is refused (exit 3)
-  if that is not the role's model or the transcript is another agent's. A collapsed action log lists
+- `comment`: builds an agent's comment from its own transcript. The report is the message the agent
+  handed back (its SubagentHandback call; failing that, its last text), word for word; the header names
+  the model the transcript shows, and the comment is refused (exit 3) if that is not the role's model,
+  or the transcript is another agent's or names no agent. A collapsed action log lists
   every tool call's input, never its result. Protected folder names, secrets and the home folder are
   masked, and the comment is cut to GitHub's limit, the action log first.
 - `report`: the agent's report alone, for the next agent to read.
 - `note`: a short comment from the orchestrator itself.
 - `issue`: the issue as text for the agents, and its form fields as JSON.
-- `paths`: of the files a pull request changes, those that are guardrails or locked, and whether the
-  change is small as the commit hook counts it.
+- `paths`: of the files a pull request changes, those that are guardrails or locked, those that set
+  the gate's own rules, and whether the change is small as the commit hook counts it.
 - `next`: the next step for an issue, from the issue and its pull request as `gh` gives them.
 
 Every comment ends in a hidden marker, `<!-- factory:role=... issue=... round=... sha=... verdict=...
-sort=... -->`. Only markers in comments written by the repository owner count.
+sort=... -->`. Only markers in comments written by the repository owner count, and an agent's own
+text never carries one: `<!--` in it is shown, not hidden.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import posixpath
 import re
 import sys
 from dataclasses import dataclass
@@ -63,6 +66,10 @@ MARKER = re.compile(r"<!-- factory:(.*?) -->")
 # checks, and the folders only code writes.
 GUARDED = re.compile(r"^(?:\.claude/|\.github/|tests/githooks/|docs/spec/|inputs/[^/]+/|runs/[^/]+/)"
                      r"|(?:^|/)CLAUDE\.md$")
+# The files that set what the gate checks: its settings and lock file, the CI script, the marker and
+# traceability rules, and the controls. The Builder may change them where the plan says so, but an
+# automatic merge never takes such a change.
+GATE_RULES = re.compile(r"^(?:pyproject\.toml$|uv\.lock$|tests/(?:ci_gate|traceability|conftest)\.py$|tests/controls/)")
 # The commit hook's small-change list (tests/githooks/pre-commit).
 SMALL = re.compile(r"^(?:control_room/|docs/(?!spec/)|README\.md$|TODO\.md$|CLAUDE\.md$|Procfile$)")
 
@@ -167,6 +174,7 @@ def mask(text: str, root: str | None = None) -> str:
         text = re.sub(re.escape(form), "~", text, flags=re.IGNORECASE)
     for pattern in PROTECTED:
         text = pattern.sub("[protected]", text)
+    text = text.replace("<!--", "&lt;!--")  # nothing an agent writes is hidden, or passes for a marker
     return SECRETS.sub("[secret]", text)
 
 
@@ -187,15 +195,22 @@ def target(name: str, tool_input: dict) -> str:
     return json.dumps(tool_input, ensure_ascii=False)
 
 
+def canonical(path: str) -> str:
+    """A path in one form, to compare: forward slashes, lower case, Git Bash's /c/ as c:/, and every
+    "." and ".." resolved, so that a path is judged by where it leads. The guard hook does the same."""
+    text = re.sub(r"[\\/]+", "/", path.strip().strip("\"'")).lower()
+    text = re.sub(r"^/([a-z])(?=/|$)", r"\1:", text)
+    return posixpath.normpath(text) if text else ""
+
+
 def outside(calls: list[tuple[str, dict]], root: str) -> list[str]:
     """The files an agent edited outside the given worktree: another issue's, or the main checkout."""
-    home = re.sub(r"[\\/]+", "/", root).rstrip("/").lower()
+    home = canonical(root)
     found = []
     for name, tool_input in calls:
         if name in ("Edit", "Write", "NotebookEdit"):
             path = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
-            normal = re.sub(r"[\\/]+", "/", path).lower()
-            if not normal.startswith(home + "/"):
+            if not canonical(path).startswith(home + "/"):
                 found.append(path)
     return found
 
@@ -258,8 +273,9 @@ def comment(role: str, transcript: Transcript, *, issue: int | str, round: int |
     """The agent's comment for GitHub. Raises WrongModel unless the transcript is the role's agent on
     the role's model."""
     expected = ROLES[role]
-    if transcript.agent_type and transcript.agent_type != role:
-        raise WrongModel(f"transcript {transcript.agent_id} is the {transcript.agent_type} agent, not {role}")
+    if transcript.agent_type != role:
+        raise WrongModel(f"transcript {transcript.agent_id} is the {transcript.agent_type or 'unknown'} agent, "
+                         f"not {role}")
     if transcript.models != {expected.model}:
         shown = ", ".join(sorted(transcript.models)) or "no model"
         raise WrongModel(f"{role} must run on {expected.model}; transcript {transcript.agent_id} shows {shown}")
@@ -329,6 +345,10 @@ def automatic(fields: dict[str, str]) -> bool:
 
 def guarded(paths: list[str]) -> list[str]:
     return [path for path in paths if GUARDED.search(path.replace("\\", "/"))]
+
+
+def gate_rules(paths: list[str]) -> list[str]:
+    return [path for path in paths if GATE_RULES.search(path.replace("\\", "/"))]
 
 
 def small(paths: list[str]) -> bool:
@@ -425,7 +445,7 @@ def main(argv: list[str] | None = None) -> int:
     read.add_argument("--json", dest="source", required=True)
     read.add_argument("--out", required=True)
 
-    changed = commands.add_parser("paths", help="guardrail paths among the changed files, and whether small")
+    changed = commands.add_parser("paths", help="guardrails and gate rules among the changed files; small or not")
     changed.add_argument("--files", required=True, help="a file with one changed path per line")
 
     step = commands.add_parser("next", help="the next step for an issue")
@@ -464,7 +484,8 @@ def main(argv: list[str] | None = None) -> int:
                           "missing": [name for name in ("What", "Why", "Done when") if not fields.get(name)]}))
     elif args.command == "paths":
         paths = [line.strip() for line in Path(args.files).read_text(encoding="utf-8").splitlines() if line.strip()]
-        print(json.dumps({"guarded": guarded(paths), "small": small(paths), "files": len(paths)}))
+        print(json.dumps({"guarded": guarded(paths), "gate_rules": gate_rules(paths), "small": small(paths),
+                          "files": len(paths)}))
     elif args.command == "next":
         issue = json.loads(Path(args.issue).read_text(encoding="utf-8"))
         pr = json.loads(Path(args.pr).read_text(encoding="utf-8")) if args.pr else None
