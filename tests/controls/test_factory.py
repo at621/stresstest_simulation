@@ -122,6 +122,23 @@ def test_the_issue_form_has_the_fields_the_trail_reads(trail):
     assert "plan" in form["labels"]
 
 
+def test_the_trail_reads_the_forms_dropdowns_as_yaml_does(trail):
+    """trail.py runs on the standard library alone, so it reads the form's dropdowns with its own parser."""
+    form = yaml.safe_load(FORM.read_text(encoding="utf-8"))
+    dropdowns = {item["attributes"]["label"]: item["attributes"]["options"] for item in form["body"]
+                 if item.get("type") == "dropdown"}
+    assert trail.form_options() == dropdowns
+    assert set(dropdowns) == {"Kind", "Results", "Approvals"}
+
+
+def test_the_factory_skill_offers_new_and_stays_typed_by_the_owner():
+    skill = ROOT / ".claude" / "skills" / "factory" / "SKILL.md"
+    meta = frontmatter(skill)
+    assert meta["disable-model-invocation"] is True
+    assert "new <idea>" in meta["argument-hint"]
+    assert "\n## new\n" in skill.read_text(encoding="utf-8")
+
+
 # --- reading a transcript ---------------------------------------------------------------------------
 
 def test_the_report_is_the_agents_last_text_word_for_word(trail, tmp_path):
@@ -359,6 +376,26 @@ def test_the_issue_form_is_read_back_field_by_field(trail):
     assert not trail.automatic(trail.parse_issue("### Approvals\n\nManual: I approve the plan and merge"))
 
 
+def test_a_drafted_issue_in_the_forms_shape_passes_the_check(trail):
+    """/factory new writes the issue body in the shape GitHub gives a form-filed issue, then checks it."""
+    checked = trail.check_form(ISSUE_BODY + "\n### Results\n\nmust not move\n", trail.form_options())
+    assert checked["ok"] and checked["automatic"]
+    assert checked["missing"] == [] and checked["unknown"] == {} and checked["extra"] == []
+    assert checked["fields"]["Results"] == "must not move"
+
+
+def test_a_draft_with_a_gap_or_a_value_the_form_lacks_is_reported(trail):
+    draft = ("### What\n\nBlock a blank date.\n\n### Why\n\nIt crashes.\n\n### Kind\n\nhuge\n\n"
+             "### Results\n\nmaybe\n\n### Notes\n\nextra\n\n### Approvals\n\nManual: I approve the plan and merge\n")
+    checked = trail.check_form(draft, trail.form_options())
+    assert not checked["ok"]
+    assert checked["missing"] == ["Done when"]
+    assert checked["unknown"] == {"Kind": "huge", "Results": "maybe"}
+    assert checked["extra"] == ["Notes"]
+    assert not checked["automatic"]
+    assert trail.check_form("### What\n\nx\n", trail.form_options())["missing"] == ["Why", "Done when", "Approvals"]
+
+
 @pytest.mark.parametrize("path", [".claude/settings.json", ".github/workflows/quality.yml", "CLAUDE.md",
                                   "src/stress/ecl/CLAUDE.md", "tests/githooks/pre-commit", "docs/spec/README.md",
                                   "inputs/5a296ffe0e198705/facilities.parquet"])
@@ -505,3 +542,13 @@ def test_the_command_line_sorts_the_changed_files(trail, tmp_path):
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == {"guarded": [".claude/settings.json"], "gate_rules": ["pyproject.toml"],
                                          "small": False, "files": 3}
+
+
+def test_the_command_line_checks_a_drafted_issue(trail, tmp_path):
+    body = tmp_path / "draft.md"
+    body.write_text(ISSUE_BODY, encoding="utf-8")
+    result = subprocess.run([sys.executable, "-I", str(TRAIL), "form", "--body", str(body)], capture_output=True,
+                            text=True, encoding="utf-8", check=False)
+    assert result.returncode == 0, result.stderr
+    printed = json.loads(result.stdout)
+    assert printed["ok"] and printed["missing"] == [] and printed["fields"]["Kind"] == "major"

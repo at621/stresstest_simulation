@@ -1,13 +1,13 @@
 ---
 name: factory
-description: Take one GitHub issue through the software factory. The Planner (Fable 5.2) plans it, the owner approves on GitHub, the Builder (Sonnet 5.5) builds it in a worktree, the session opens the pull request, and the Reviewer (change-reviewer, Opus 5.5) reviews it; every agent's report and action log is posted on the issue or the pull request. Also reviews any pull request (pr N). Typed by the user only, as /factory N, /factory N --auto or /factory pr N.
-argument-hint: "N | N --auto | pr N"
+description: Take one GitHub issue through the software factory. The Planner (Fable 5.2) plans it, the owner approves on GitHub, the Builder (Sonnet 5.5) builds it in a worktree, the session opens the pull request, and the Reviewer (change-reviewer, Opus 5.5) reviews it; every agent's report and action log is posted on the issue or the pull request. Also shapes a new issue with the owner and files it (new <idea>), and reviews any pull request (pr N). Typed by the user only, as /factory N, /factory N --auto, /factory new <idea> or /factory pr N.
+argument-hint: "N | N --auto | new <idea> | pr N"
 disable-model-invocation: true
 ---
 
 # The software factory
 
-`$ARGUMENTS` is `N` (issue N), `N --auto` (the same, with approvals automatic), or `pr N` (review pull request N only).
+`$ARGUMENTS` is `N` (issue N), `N --auto` (the same, with approvals automatic), `new <idea>` (shape an issue from the owner's idea with them, file it, then go on as for `N`), or `pr N` (review pull request N only).
 
 You are the **orchestrator**. Three agents do the work, each on its own model, so that no model judges its own work: `planner`, `builder` and `change-reviewer`. You move the issue between them, and you alone write to git and GitHub. GitHub holds the state: labels, the pull request and hidden markers in the comments; `trail.py` reads them and tells you the next step, so a run can stop and resume.
 
@@ -40,6 +40,8 @@ Run everything from the repository root of this session.
 
 ## Each time
 
+For `new <idea>`, do [new](#new) first: it files the issue and gives you N.
+
 1. `gh auth status`. If gh is missing or signed out, stop and tell the user to install the GitHub CLI and run `gh auth login`.
 2. `git config --get core.hooksPath` must name `tests/githooks` (the commit gate). If it does not, stop and tell the user (`docs/runbook.md`, Gates).
 3. `mkdir -p $C`.
@@ -51,6 +53,23 @@ Run everything from the repository root of this session.
 7. `$T next --issue $C/issue.json --pr $C/pr.json --owner <owner>` prints `{"step": ..., "reason": ...}`. Do that step, then go back to 6, until the step is `wait`, `ready`, `stop`, `done` or `refuse`: then tell the user the step, its reason and the link, and end.
 
 The step `stop` with a reason starting `needs-human` or `needs-owner`: add that label if it is missing, then end.
+
+## new
+
+`new <idea>`: shape the issue with the owner, file it, and go on at once. You draft; you do not plan: the files, the tests and the approach are the Planner's. Nothing reaches GitHub before the owner says yes to the full draft.
+
+1. Each time steps 1, 2 and 4 (gh signed in, the commit hook set, the labels there), then `mkdir -p C:/tmp/factory/drafts`.
+2. **Read** the idea, the root `CLAUDE.md`, `TODO.md` (the item may be described there already) and `.github/ISSUE_TEMPLATE/change-request.yml`. Then only what places the change: the requirement or AT IDs (Grep in `docs/spec/EBA_2027_Credit_Portfolio_Stress_Test_Requirements.md`), the design step (`docs/stress-engine-code-flow.html`), the code and tests involved. Never read or name the protected folders.
+3. **Ask** the owner with `AskUserQuestion`, at most two rounds, only what the reading did not settle: what must be true when it is done, whether results may move, what is out of scope, and manual or automatic approvals.
+4. **Shape** the draft by the form's rules:
+   - One change per issue. If the idea holds two, say so and draft the first; the other is another `/factory new`.
+   - Title: verb first, one change, at most 72 characters, no double quotes.
+   - Done when: a check a machine can run, such as a test that must pass, or a command and the result it must give.
+   - Kind: `small` or `major` by the root `CLAUDE.md`, or `not sure`. Results: `must not move`, unless the owner said they may; then say under What where they may move. IDs: those you found.
+   - Do not file a change the factory cannot build: one that needs a new input set (the parameter set, the scenario library or the generator), or touches `.claude/`, `.github/` or a `CLAUDE.md`. Tell the owner so, suggest `/improve`, and end.
+5. **Write** the body to `C:/tmp/factory/drafts/<slug>.md` in the shape GitHub gives a form-filed issue: the headings `### What`, `### Why`, `### Kind`, `### Results`, `### IDs`, `### Done when`, `### Out of scope`, `### Approvals` in that order, each followed by a blank line and its value, `_No response_` where there is none, the dropdown values exactly as the form offers them, and no other `###` heading. `$T form --body <file>` must print `"ok": true`; fix what it lists, and check again.
+6. **Show** the owner the title and the whole body, then ask with `AskUserQuestion`, "File this issue on GitHub?": file it / change it (back to 4 with their words) / drop it. Only on "file it": `gh issue create --title "<title>" --body-file <file> --label plan`. It prints the issue's link, whose last number is N. Tell the owner the link.
+7. **Go on** with [Each time](#each-time) for issue N, from step 3. Its first step is `plan`; with manual approvals the run ends at `wait`, with automatic ones it goes on to the end.
 
 ## plan
 

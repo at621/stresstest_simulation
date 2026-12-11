@@ -6,8 +6,13 @@ The orchestrator's exact steps are in [`.claude/skills/factory/SKILL.md`](../../
 
 ## Using it
 
-1. **File the issue** with the form "Change request" (`.github/ISSUE_TEMPLATE/change-request.yml`): What, Why, Kind, Results, IDs, Done when, Out of scope, Approvals. One change per issue; "Done when" is a check a machine can run.
-2. **Run `/factory N`** in Claude Code (the VS Code extension, from a checkout of `main`). The Planner's plan appears on the issue.
+1. **Start from your idea:** run `/factory new <your idea>` in Claude Code (the VS Code extension, from a checkout of `main`).
+   - The session reads what places the change and asks you what it cannot find: how to check it is done, whether results may move, what to leave alone, and manual or automatic approvals.
+   - It shows you the whole issue, and only on your yes files it on GitHub, under your account, with the label `plan`.
+   - The Planner then plans it at once.
+   - Or **file the issue yourself** with the form "Change request" (`.github/ISSUE_TEMPLATE/change-request.yml`), then run `/factory N`.
+   - Either way the issue has What, Why, Kind, Results, IDs, Done when, Out of scope and Approvals. It holds one change, and "Done when" is a check a machine can run.
+2. **The plan** appears on the issue as the Planner's comment.
 3. **Approve** by adding the label `build` to the issue, then run `/factory N` again. To change the plan instead, comment on the issue and run `/factory N`: the Planner plans again with your comment.
 4. The Builder builds on the branch `factory/issue-N`, the session opens the pull request, and the Reviewer's verdict appears on it with the status `factory-review`. On CHANGES REQUESTED the Builder fixes and the Reviewer looks again, twice at most; then the label `needs-human` stops it.
 5. **Merge** the pull request on GitHub once `gate` and `factory-review` are green.
@@ -22,7 +27,7 @@ The project's settings let the factory's `gh` and git commands run without askin
 
 | Step | Who | Model | Leaves on GitHub |
 |---|---|---|---|
-| Request | You | | The issue, label `plan` |
+| Request | You, or the session with you (`/factory new`) | | The issue, label `plan` |
 | Plan | `planner` (`.claude/agents/planner.md`): reads only | Fable 5.2 | A comment: sort (small, major, local-only, needs-owner), scope, files, tests to write first, results expected to move, questions, then its reasoning |
 | Approve | You, or the session if automatic | | The label `build` |
 | Build | `builder` (`.claude/agents/builder.md`): edits and runs only in its worktree | Sonnet 5.5 | Commits on `factory/issue-N` and the pull request, whose description is its report: the failing tests before the fix, what it built, the checks, the effect on results |

@@ -181,6 +181,7 @@ How it works and how to use it: [docs/factory/README.md](factory/README.md). Eve
 
 ### Running it
 
+- `/factory new <idea>` drafts an issue with you, asks what it cannot find, shows you the whole text and files it on GitHub only on your yes, then plans it at once. The drafts stay in `C:/tmp/factory/drafts/`.
 - `/factory N` takes issue N one step further each time: the plan, then (after you add the label `build`) the build, the pull request and the review. `/factory N --auto` does all of it, merge included, when every check passes.
 - `/factory pr N` reviews pull request N and sets its `factory-review` status. A pull request from `/improve`, or a small change, goes through this.
 - The work happens in `C:/tmp/factory/issue-N/`: `worktree/` on the branch `factory/issue-N`, and `context/` with what the agents read and the comments before they are posted. Your own checkout is not switched.

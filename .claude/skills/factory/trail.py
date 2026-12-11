@@ -12,6 +12,7 @@ Used by the /factory skill (SKILL.md beside this file). Standard library only; r
 - `report`: the agent's report alone, for the next agent to read.
 - `note`: a short comment from the orchestrator itself.
 - `issue`: the issue as text for the agents, and its form fields as JSON.
+- `form`: checks an issue body drafted by `/factory new` against the issue form, before it is filed.
 - `paths`: of the files a pull request changes, those that are guardrails or locked, those that set
   the gate's own rules, and whether the change is small as the commit hook counts it.
 - `next`: the next step for an issue, from the issue and its pull request as `gh` gives them.
@@ -47,6 +48,7 @@ ROLES = {
     "builder": Role("Builder", "claude-sonnet-5-5"),
     "change-reviewer": Role("Reviewer", "claude-opus-5-5"),
 }
+FORM = Path(__file__).resolve().parents[3] / ".github" / "ISSUE_TEMPLATE" / "change-request.yml"
 GITHUB_LIMIT = 65_536
 MAX_CHANGE_ROUNDS = 2  # send-backs after the first review; the third CHANGES REQUESTED stops the run
 FORM_FIELDS = ("What", "Why", "Kind", "Results", "IDs", "Done when", "Out of scope", "Approvals")
@@ -343,6 +345,39 @@ def automatic(fields: dict[str, str]) -> bool:
     return fields.get("Approvals", "").lower().startswith("automatic")
 
 
+def form_options(path: Path | None = None) -> dict[str, list[str]]:
+    """The issue form's dropdowns and the options each offers, read line by line: trail.py uses the
+    standard library only."""
+    options, label, indent = {}, None, None
+    for line in Path(path or FORM).read_text(encoding="utf-8").splitlines():
+        if indent is not None:
+            item = re.match(r"^(\s*)-\s+(.+?)\s*$", line)
+            if item and len(item.group(1)) > indent:
+                options[label].append(item.group(2).strip("\"'"))
+                continue
+            if line.strip():
+                indent = None
+        named = re.match(r"^\s*label:\s*(.+?)\s*$", line)
+        if named:
+            label = named.group(1).strip("\"'")
+        listed = re.match(r"^(\s*)options:\s*$", line)
+        if listed and label:
+            options[label], indent = [], len(listed.group(1))
+    return options
+
+
+def check_form(body: str, options: dict[str, list[str]]) -> dict:
+    """What a drafted issue body lacks before it is filed: a required field left empty, a dropdown
+    value the form does not offer, or a heading the form does not have."""
+    fields = parse_issue(body)
+    missing = [name for name in ("What", "Why", "Done when", "Approvals") if not fields.get(name)]
+    unknown = {name: fields[name] for name, offered in options.items()
+               if fields.get(name) and fields[name] not in offered}
+    extra = [name for name in fields if name not in FORM_FIELDS]
+    return {"ok": not (missing or unknown or extra), "missing": missing, "unknown": unknown, "extra": extra,
+            "automatic": automatic(fields), "fields": fields}
+
+
 def guarded(paths: list[str]) -> list[str]:
     return [path for path in paths if GUARDED.search(path.replace("\\", "/"))]
 
@@ -445,6 +480,9 @@ def main(argv: list[str] | None = None) -> int:
     read.add_argument("--json", dest="source", required=True)
     read.add_argument("--out", required=True)
 
+    drafted = commands.add_parser("form", help="check a drafted issue body against the issue form")
+    drafted.add_argument("--body", required=True, help="the drafted body, in the shape of a form-filed issue")
+
     changed = commands.add_parser("paths", help="guardrails and gate rules among the changed files; small or not")
     changed.add_argument("--files", required=True, help="a file with one changed path per line")
 
@@ -482,6 +520,8 @@ def main(argv: list[str] | None = None) -> int:
         write(args.out, f"# #{data.get('number')} {data.get('title', '')}\n\n{data.get('body', '')}\n")
         print(json.dumps({"fields": fields, "automatic": automatic(fields), "author": login(data),
                           "missing": [name for name in ("What", "Why", "Done when") if not fields.get(name)]}))
+    elif args.command == "form":
+        print(json.dumps(check_form(Path(args.body).read_text(encoding="utf-8"), form_options())))
     elif args.command == "paths":
         paths = [line.strip() for line in Path(args.files).read_text(encoding="utf-8").splitlines() if line.strip()]
         print(json.dumps({"guarded": guarded(paths), "gate_rules": gate_rules(paths), "small": small(paths),
