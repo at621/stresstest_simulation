@@ -202,6 +202,7 @@ def canonical(path: str) -> str:
     "." and ".." resolved, so that a path is judged by where it leads. The guard hook does the same."""
     text = re.sub(r"[\\/]+", "/", path.strip().strip("\"'")).lower()
     text = re.sub(r"^/([a-z])(?=/|$)", r"\1:", text)
+    text = re.sub(r"(?<=[^/.])[. ]+(?=/|$)", "", text)  # Windows drops a name's trailing dots and spaces
     return posixpath.normpath(text) if text else ""
 
 
@@ -366,16 +367,47 @@ def form_options(path: Path | None = None) -> dict[str, list[str]]:
     return options
 
 
-def check_form(body: str, options: dict[str, list[str]]) -> dict:
-    """What a drafted issue body lacks before it is filed: a required field left empty, a dropdown
-    value the form does not offer, or a heading the form does not have."""
+def form_title(path: Path | None = None) -> str:
+    """The title the issue form starts with, a placeholder the owner replaces."""
+    found = re.search(r"^title:\s*(.+?)\s*$", Path(path or FORM).read_text(encoding="utf-8"), re.MULTILINE)
+    return found.group(1).strip("\"'") if found else ""
+
+
+def title_problems(title: str) -> list[str]:
+    """Why a title would not reach GitHub as one plain line the owner recognises."""
+    problems = []
+    if not title.strip():
+        problems.append("the title is empty")
+    if "\n" in title.strip():
+        problems.append("the title must be one line")
+    if len(title.strip()) > 72:
+        problems.append(f"the title has {len(title.strip())} characters; at most 72")
+    if title.strip() == form_title():
+        problems.append("the title is still the form's placeholder")
+    return problems
+
+
+def check_form(body: str, options: dict[str, list[str]], title: str | None = None) -> dict:
+    """What a drafted issue lacks before it is filed: a required field left empty, one of the form's
+    headings absent or out of the form's order, a dropdown value the form does not offer, a heading the
+    form does not have, or a title that is not one plain line. A form-filed issue has all eight headings,
+    in order, `_No response_` under an empty one."""
     fields = parse_issue(body)
     missing = [name for name in ("What", "Why", "Done when", "Approvals") if not fields.get(name)]
+    absent = [name for name in FORM_FIELDS if name not in fields]
+    in_order = [name for name in fields if name in FORM_FIELDS] == [name for name in FORM_FIELDS if name in fields]
     unknown = {name: fields[name] for name, offered in options.items()
                if fields.get(name) and fields[name] not in offered}
     extra = [name for name in fields if name not in FORM_FIELDS]
-    return {"ok": not (missing or unknown or extra), "missing": missing, "unknown": unknown, "extra": extra,
+    titled = title_problems(title) if title is not None else []
+    return {"ok": not (missing or absent or unknown or extra or titled) and in_order, "missing": missing,
+            "absent": absent, "in_order": in_order, "unknown": unknown, "extra": extra, "title": titled,
             "automatic": automatic(fields), "fields": fields}
+
+
+def pull_request(issue: dict, body: str, branch: str) -> dict:
+    """The pull request as GitHub's API takes it: the title is the issue's, word for word."""
+    return {"title": issue.get("title", ""), "head": branch, "base": "main", "body": body}
 
 
 def guarded(paths: list[str]) -> list[str]:
@@ -480,8 +512,16 @@ def main(argv: list[str] | None = None) -> int:
     read.add_argument("--json", dest="source", required=True)
     read.add_argument("--out", required=True)
 
-    drafted = commands.add_parser("form", help="check a drafted issue body against the issue form")
+    drafted = commands.add_parser("form", help="check a drafted issue against the issue form (exit 4 if it fails)")
     drafted.add_argument("--body", required=True, help="the drafted body, in the shape of a form-filed issue")
+    drafted.add_argument("--title-file", help="the drafted title, alone in a file")
+    drafted.add_argument("--out", help="where to write the issue as GitHub's API takes it, if the check passes")
+
+    opened = commands.add_parser("pull", help="a pull request as GitHub's API takes it, titled as the issue")
+    opened.add_argument("--issue", required=True, help="gh issue view N --json number,title,... output")
+    opened.add_argument("--body", required=True)
+    opened.add_argument("--branch", required=True)
+    opened.add_argument("--out", required=True)
 
     changed = commands.add_parser("paths", help="guardrails and gate rules among the changed files; small or not")
     changed.add_argument("--files", required=True, help="a file with one changed path per line")
@@ -521,7 +561,18 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"fields": fields, "automatic": automatic(fields), "author": login(data),
                           "missing": [name for name in ("What", "Why", "Done when") if not fields.get(name)]}))
     elif args.command == "form":
-        print(json.dumps(check_form(Path(args.body).read_text(encoding="utf-8"), form_options())))
+        body = Path(args.body).read_text(encoding="utf-8")
+        title = Path(args.title_file).read_text(encoding="utf-8").strip() if args.title_file else None
+        checked = check_form(body, form_options(), title)
+        print(json.dumps(checked))
+        if not checked["ok"]:
+            return 4
+        if args.out:  # the title travels inside a JSON file, so no shell ever reads it
+            write(args.out, json.dumps({"title": title or "", "body": body, "labels": ["plan"]}, ensure_ascii=False))
+    elif args.command == "pull":
+        issue = json.loads(Path(args.issue).read_text(encoding="utf-8"))
+        made = pull_request(issue, Path(args.body).read_text(encoding="utf-8"), args.branch)
+        write(args.out, json.dumps(made, ensure_ascii=False))
     elif args.command == "paths":
         paths = [line.strip() for line in Path(args.files).read_text(encoding="utf-8").splitlines() if line.strip()]
         print(json.dumps({"guarded": guarded(paths), "gate_rules": gate_rules(paths), "small": small(paths),

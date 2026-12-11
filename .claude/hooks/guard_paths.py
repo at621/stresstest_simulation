@@ -11,8 +11,9 @@ The software factory (.claude/skills/factory): Claude Code names a subagent in t
 agent_type. The Planner, Builder and Reviewer never run gh, and of git only the commands that read;
 only the session itself (the orchestrator) commits, pushes and writes to GitHub. The Builder edits and
 runs commands only inside its worktree under C:/tmp/factory/, and never edits the guardrails. For every
-caller, a push never deletes or forces main, puts a branch onto it, or carries it beside a factory
-branch. Paths are judged where they lead, ".." resolved. All of this reads the text of a command; it is
+caller, no push forces, mirrors or prunes, deletes any branch but a factory one, puts a branch onto main
+by a refspec, or carries main beside a factory branch. Paths are judged where they lead: ".." resolved,
+and the trailing dots and spaces Windows drops dropped. All of this reads the text of a command; it is
 not a sandbox.
 
 Checks only path-like fields, so a file whose *content* mentions a protected path can still be
@@ -57,10 +58,9 @@ WRAPPERS = (r"(?:\w+=\S*\s+|(?:env|command|exec|nohup|time|xargs)(?:\s+-\S+)*\s+
             r"|(?:ba|z|da)?sh(?:\.exe)?\s+(?:-\w+\s+)*-c\s+|(?:powershell|pwsh)(?:\.exe)?\s+(?:-\w+\s+)*"
             r"|cmd(?:\.exe)?\s+/[ck]\s+)*")
 GH = re.compile(COMMAND_START + WRAPPERS + r"gh(?:\.exe)?(?=[\s\"']|$)", re.IGNORECASE | re.MULTILINE)
-# gh with one of its subcommands, behind whatever word: if, then, !, timeout, uv run.
-GH_ANYWHERE = re.compile(r"(?<![\w./-])gh(?:\.exe)?[\"']?\s+(?:alias|api|attestation|auth|browse|cache|codespace"
-                         r"|extension|gist|gpg-key|issue|label|org|pr|project|release|repo|ruleset|run|secret"
-                         r"|ssh-key|variable|workflow)(?![\w-])", re.IGNORECASE)
+# gh followed by any word, behind whatever word or path: if, !, timeout, uv run, C:/Program Files/....
+# The agents never need gh, so its subcommands and aliases are not told apart.
+GH_ANYWHERE = re.compile(r"(?<![\w.-])gh(?:\.exe)?[\"']?\s+[\w-]", re.IGNORECASE)
 # A git command: git's own options (the value of -C, -c and the like is not the verb), the verb, and
 # a look at what follows it up to the next command. Only a look, so that a git command inside this
 # one's arguments is found as well.
@@ -75,9 +75,7 @@ GIT_READ_VERBS = {
     "count-objects", "version", "help", "var",
 }
 GIT_READS = {
-    "branch": r"^\s*(?:(?:--show-current|--list|-l|-a|--all|-r|--remotes|-vv?|--verbose|--no-color|--column"
-              r"|--no-column)\s*|(?:--contains|--no-contains|--merged|--no-merged|--points-at|--sort|--format)"
-              r"(?:[=\s]+[^\s-]\S*)?\s*)*$",
+    "branch": lambda rest: branch_reads(rest),
     "worktree": r"^\s*list\b",
     "stash": r"^\s*(?:list|show)\b",
     "config": r"^\s*(?:--(?:global|local|system)\s+)?(?:--get|--get-all|--get-regexp|--list|-l)\b",
@@ -88,26 +86,38 @@ GIT_READS = {
     "submodule": r"^\s*(?:(?:status|summary)\b.*)?$",
     "lfs": r"^\s*(?:ls-files|status|env)\b",
 }
-# A git push and a look at what follows it. main is changed only through a pull request: no refspec
-# onto it ("x:main", "HEAD:refs/heads/main", ":main"), no forced push or deletion of it, and no push
-# of it alongside a factory branch, which the allow rules in settings.json let through unasked.
+# git branch lists, and shows the current branch, with these words; anything else changes a branch.
+BRANCH_FLAGS = {"--list", "-l", "-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--show-current",
+                "--no-color", "--color", "--column", "--no-column", "--ignore-case", "--omit-empty"}
+BRANCH_VALUED = {"--contains", "--no-contains", "--merged", "--no-merged", "--points-at", "--sort", "--format",
+                 "--abbrev"}
+# A git push and a look at what follows it. main is changed only through a pull request. For every
+# caller: no forced push (an option cluster with f, --force..., a + refspec), no mirror or pruning push,
+# no deletion of anything but a factory branch, no refspec onto main ("x:main", "HEAD:refs/heads/main"),
+# and no push of main beside a factory branch, which the allow rules in settings.json let through.
 GIT_PUSH = re.compile(GIT_OPTIONS + r"push(?![\w-])(?=([^;&|\n]*))", re.IGNORECASE)
 MAIN = r"(?:refs/)?(?:heads/)?main"
+FACTORY_REF = re.compile(r"(?:refs/heads/)?factory/[\w./-]+")
+PUSH_VALUED = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
 # What the Builder never edits or names in a command: the factory's own rules and checks.
 GUARDRAILS = re.compile(r"[\\/](?:\.claude|\.github|tests[\\/]+githooks)[\\/]|(?:^|[\\/])CLAUDE\.md$", re.IGNORECASE)
 GUARDRAIL_NAMES = re.compile(r"\.claude\b|\.github\b|githooks|CLAUDE\.md", re.IGNORECASE)
-# The Builder's command starts in its worktree and stays there: it moves nowhere else (where a command
-# starts, or behind builtin, command or a quote), names no parent folder, no home or temporary folder
-# and no path outside the worktree.
+# The Builder's command starts in its worktree and stays there: it moves nowhere else (a move word
+# anywhere, but as a test name after -k or -m), names no parent folder, no variable that holds a path
+# (the home and temporary folders, $VIRTUAL_ENV and the like) and no path outside the worktree.
 BUILDER_START = re.compile(r"^\s*(?:cd|Set-Location)\s+([\"']?)(" + WORKTREE_PATH + r")[\\/]?\1\s*(?:&&|;|\n)",
                            re.IGNORECASE)
-MOVES = re.compile(r"(?:^|[;&|(`{\"'\n]|\$\(|\b(?:then|do|else)\s)\s*(?:(?:builtin|command)\s+)?"
-                   r"(?:cd|pushd|popd|chdir|Set-Location|Push-Location|Pop-Location|sl)(?![\w-])", re.IGNORECASE)
+MOVES = re.compile(r"(?<![\w./\\-])(?:cd|pushd|popd|chdir|Set-Location|Push-Location|Pop-Location|sl)"
+                   r"(?![\w./\\-])", re.IGNORECASE)
+TEST_NAME = re.compile(r"(?:^|\s)-[km]\s+[\"']?$")  # pytest -k cd, python -m ...: a name, not a move
 PARENT = re.compile(r"(?<![\w.])\.\.(?![\w.])")
-HOME = re.compile(r"(?:^|[\s\"'=:])~|\$\{?(?:HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|TEMP|TMP|TMPDIR|APPDATA|LOCALAPPDATA"
-                  r"|PROGRAMDATA|ALLUSERSPROFILE|PUBLIC|OLDPWD)\b|%\w+%|\$env:", re.IGNORECASE)
+# ~, an environment variable (bash: a name that starts with a capital or _; PowerShell: $env:, $home,
+# $pshome, $profile; cmd: %NAME% before a slash or the end). $PWD is the worktree itself.
+VARIABLE = re.compile(r"(?:^|[\s\"'=:])~|\$\{?(?!PWD\b)[A-Z_]\w*|(?i:\$env:|\$\{?(?:home|pshome|profile)\b)"
+                      r"|%[A-Za-z_]\w*%(?=[\\/\s\"']|$)")
 # An absolute path: C:/x or C:\x, /x (Git Bash: /c/x, /tmp/x), //server/x, \x\y (the drive's root).
-ABSOLUTE = re.compile(r"(?<![\w])[A-Za-z]:[\\/][^\s\"';&|<>]*|(?<![\w.:/\\-])/[^\s\"';&|<>]*"
+ABSOLUTE = re.compile(r"(?<![\w])[A-Za-z]:[\\/][^\s\"';&|<>]*"
+                      r"|(?<![\w.:/\\-])/(?:[^\s\"';&|<>]+|(?=\s*(?:$|[;&|)])))"
                       r"|(?<![\w.:/\\-])\\\\?[A-Za-z][^\s\"';&|<>]*\\[^\s\"';&|<>]*")
 DEVICES = {"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/stdin"}
 
@@ -117,38 +127,70 @@ def canonical(path: str) -> str:
     "." and ".." resolved, so that a path is judged by where it leads."""
     text = re.sub(r"[\\/]+", "/", path.strip().strip("\"'")).lower()
     text = re.sub(r"^/([a-z])(?=/|$)", r"\1:", text)
+    text = re.sub(r"(?<=[^/.])[. ]+(?=/|$)", "", text)  # Windows drops a name's trailing dots and spaces
     return posixpath.normpath(text) if text else ""
+
+
+def branch_reads(rest: str) -> bool:
+    """Whether git branch with these words only lists or shows: flags that list, an option with its
+    value, and patterns after --list."""
+    words = [word.strip("\"'") for word in rest.split()]
+    listing, value_next = any(word in ("--list", "-l") for word in words), False
+    for word in words:
+        if value_next:
+            value_next = False
+            continue
+        name = word.split("=", 1)[0]
+        if name in BRANCH_VALUED:
+            value_next = "=" not in word
+        elif name not in BRANCH_FLAGS and (word.startswith("-") or not listing):
+            return False
+    return True
 
 
 def git_writes(command: str) -> str:
     """The first git command in the text that a factory agent may not run, or ''."""
     for found in GIT_CALL.finditer(command):
         verb, rest = found.group(2).strip("\"'").lower(), found.group(3)
-        if verb in GIT_READ_VERBS or (verb in GIT_READS and re.search(GIT_READS[verb], rest, re.IGNORECASE)):
+        read = GIT_READS.get(verb)
+        if verb in GIT_READ_VERBS:
+            continue
+        if read and (read(rest) if callable(read) else re.search(read, rest, re.IGNORECASE)):
             continue
         return f"git {verb}"
     return ""
 
 
-def push_to_main(command: str) -> str:
-    """How a git push in the text would change main other than by a pull request, or ''."""
+def push_problem(command: str) -> str:
+    """What a git push in the text would do that only a pull request may, or that no one does: ''."""
     for found in GIT_PUSH.finditer(command):
-        words = [word.strip("\"'") for word in found.group(1).split()]
+        words, refs, options, value_next = [word.strip("\"'") for word in found.group(1).split()], [], [], False
         for word in words:
-            if re.fullmatch(r":" + MAIN, word, re.IGNORECASE):
-                return "a deletion of main"
-            if re.fullmatch(r"\S*:" + MAIN, word, re.IGNORECASE):
-                return "a refspec onto main"
-            if re.fullmatch(r"\+" + MAIN, word, re.IGNORECASE):
-                return "a forced push of main"
-        if not any(re.fullmatch(MAIN, word, re.IGNORECASE) for word in words):
-            continue
-        if any(word in ("--delete", "-d") for word in words):
-            return "a deletion of main"
-        if any(word in ("-f", "--force") or word.startswith(("--force-with-lease", "--force-if-includes"))
-               for word in words):
-            return "a forced push of main"
-        if any("factory/" in word for word in words):
+            if value_next:
+                value_next = False
+            elif word.startswith("-") and word != "-":
+                options.append(word)
+                value_next = word in PUSH_VALUED
+            else:
+                refs.append(word)
+        short = "".join(option[1:] for option in options if not option.startswith("--"))
+        longs = [option.split("=", 1)[0] for option in options if option.startswith("--")]
+
+        def given(name: str, longs: list[str] = longs) -> bool:
+            return any(len(flag) > 3 and name.startswith(flag) for flag in longs)  # git takes "--del"
+
+        specs = refs[1:]  # the first is the remote
+        if "f" in short or any(given(name) for name in ("--force", "--force-with-lease", "--force-if-includes")) \
+                or any(spec.startswith("+") for spec in specs):
+            return "a forced push"
+        if given("--mirror") or given("--prune"):
+            return "a mirror or pruning push"
+        deleted = specs if ("d" in short or given("--delete")) else [spec[1:] for spec in specs if spec.startswith(":")]
+        if any(not FACTORY_REF.fullmatch(ref) for ref in deleted):
+            return "a deletion of a branch that is not a factory branch"
+        if any(re.fullmatch(r"\S*:" + MAIN, spec, re.IGNORECASE) for spec in specs):
+            return "a refspec onto main"
+        if any(re.fullmatch(MAIN, spec, re.IGNORECASE) for spec in specs) and any("factory/" in s for s in specs):
             return "a push of main alongside a factory branch"
     return ""
 
@@ -161,10 +203,12 @@ def outside_worktree(command: str) -> str:
         return "start it with cd C:/tmp/factory/issue-N/worktree && ..."
     root = canonical(start.group(2))
     rest = command[start.end():]
-    if MOVES.search(rest):
-        return "move into the worktree once, at the start, and nowhere else"
-    if PARENT.search(rest) or HOME.search(rest):
-        return "name no folder above the worktree, and no home or temporary folder"
+    if any(not TEST_NAME.search(rest[:found.start()]) for found in MOVES.finditer(rest)):
+        return "move into the worktree once, at the start, and nowhere else (cd -, pushd and the like included)"
+    if PARENT.search(rest):
+        return "name no folder above the worktree (..)"
+    if VARIABLE.search(rest):
+        return "name no home folder (~) and no environment variable that holds a path, such as $TEMP or $VIRTUAL_ENV"
     for path in ABSOLUTE.findall(rest):
         normal = canonical(path)
         if normal not in DEVICES and not (normal == root or normal.startswith(root + "/")):
@@ -224,10 +268,10 @@ def main():
     command = str(tool_input.get("command") or "") if tool in ("Bash", "PowerShell") else ""
     if GIT_GREP.search(command):
         block("git grep can search archive/ without naming it. Use the Grep tool instead.")
-    pushed = push_to_main(command)
+    pushed = push_problem(command)
     if pushed:
-        block(f"a branch reaches main through a pull request; this push would be {pushed} (CLAUDE.md, "
-              "How to work).")
+        block(f"a branch reaches main through a pull request, and no one forces, mirrors, prunes or deletes "
+              f"beyond the factory's own branches; this push would be {pushed} (CLAUDE.md, How to work).")
 
     written = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "") \
         if tool in ("Edit", "Write", "NotebookEdit") else ""

@@ -376,11 +376,48 @@ def test_the_issue_form_is_read_back_field_by_field(trail):
     assert not trail.automatic(trail.parse_issue("### Approvals\n\nManual: I approve the plan and merge"))
 
 
+DRAFT = """### What
+
+R3 raises a raw TypeError on a blank snapshot_date; it should block the facility with a reason code.
+
+### Why
+
+The run dies without saying which facility or why.
+
+### Kind
+
+major
+
+### Results
+
+must not move
+
+### IDs
+
+_No response_
+
+### Done when
+
+A unit test that feeds R3 a blank snapshot_date gets a block with a reason code.
+
+### Out of scope
+
+_No response_
+
+### Approvals
+
+Automatic: approve the plan and merge without me when every check passes
+"""
+TITLE = "R3: block a blank `snapshot_date` with a reason code"
+
+
 def test_a_drafted_issue_in_the_forms_shape_passes_the_check(trail):
-    """/factory new writes the issue body in the shape GitHub gives a form-filed issue, then checks it."""
-    checked = trail.check_form(ISSUE_BODY + "\n### Results\n\nmust not move\n", trail.form_options())
-    assert checked["ok"] and checked["automatic"]
-    assert checked["missing"] == [] and checked["unknown"] == {} and checked["extra"] == []
+    """/factory new writes the issue body in the shape GitHub gives a form-filed issue: every heading of
+    the form, in its order, then checks it."""
+    checked = trail.check_form(DRAFT, trail.form_options(), TITLE)
+    assert checked["ok"] and checked["automatic"], checked
+    assert checked["missing"] == checked["absent"] == checked["extra"] == checked["title"] == []
+    assert checked["unknown"] == {} and checked["in_order"]
     assert checked["fields"]["Results"] == "must not move"
 
 
@@ -390,10 +427,27 @@ def test_a_draft_with_a_gap_or_a_value_the_form_lacks_is_reported(trail):
     checked = trail.check_form(draft, trail.form_options())
     assert not checked["ok"]
     assert checked["missing"] == ["Done when"]
+    assert checked["absent"] == ["IDs", "Done when", "Out of scope"]
     assert checked["unknown"] == {"Kind": "huge", "Results": "maybe"}
     assert checked["extra"] == ["Notes"]
     assert not checked["automatic"]
     assert trail.check_form("### What\n\nx\n", trail.form_options())["missing"] == ["Why", "Done when", "Approvals"]
+
+
+def test_a_draft_with_the_forms_headings_out_of_order_is_reported(trail):
+    """The third review (11 December 2026): a draft must look like a form-filed issue, all eight headings
+    in the form's order."""
+    what, rest = DRAFT.split("### Why", 1)
+    checked = trail.check_form("### Why" + rest + what, trail.form_options())
+    assert not checked["ok"] and not checked["in_order"] and checked["absent"] == []
+
+
+@pytest.mark.parametrize("title, problem", [
+    ("", "empty"), ("Block a\nblank date", "one line"), ("x" * 73, "72"), ("Verb first: one change", "form"),
+])
+def test_a_title_the_owner_would_not_recognise_on_github_is_reported(trail, title, problem):
+    checked = trail.check_form(DRAFT, trail.form_options(), title)
+    assert not checked["ok"] and any(problem in line for line in checked["title"]), checked["title"]
 
 
 @pytest.mark.parametrize("path", [".claude/settings.json", ".github/workflows/quality.yml", "CLAUDE.md",
@@ -544,11 +598,37 @@ def test_the_command_line_sorts_the_changed_files(trail, tmp_path):
                                          "small": False, "files": 3}
 
 
-def test_the_command_line_checks_a_drafted_issue(trail, tmp_path):
-    body = tmp_path / "draft.md"
-    body.write_text(ISSUE_BODY, encoding="utf-8")
-    result = subprocess.run([sys.executable, "-I", str(TRAIL), "form", "--body", str(body)], capture_output=True,
-                            text=True, encoding="utf-8", check=False)
+def test_the_command_line_checks_a_drafted_issue_and_writes_it_as_github_takes_it(trail, tmp_path):
+    """The title and body go to GitHub inside a JSON file that gh posts as it is: no shell reads the title,
+    so backticks, quotes and dollar signs reach GitHub as the owner approved them (third review)."""
+    body, title, out = tmp_path / "draft.md", tmp_path / "draft.title", tmp_path / "issue.json"
+    body.write_text(DRAFT, encoding="utf-8")
+    title.write_text(TITLE + "\n", encoding="utf-8")
+    result = subprocess.run([sys.executable, "-I", str(TRAIL), "form", "--body", str(body), "--title-file", str(title),
+                             "--out", str(out)], capture_output=True, text=True, encoding="utf-8", check=False)
     assert result.returncode == 0, result.stderr
     printed = json.loads(result.stdout)
-    assert printed["ok"] and printed["missing"] == [] and printed["fields"]["Kind"] == "major"
+    assert printed["ok"] and printed["fields"]["Kind"] == "major"
+    assert json.loads(out.read_text(encoding="utf-8")) == {"title": TITLE, "body": DRAFT, "labels": ["plan"]}
+
+
+def test_the_command_line_writes_no_issue_from_a_draft_that_fails_the_check(trail, tmp_path):
+    body, title, out = tmp_path / "draft.md", tmp_path / "draft.title", tmp_path / "issue.json"
+    body.write_text(DRAFT.replace("### Done when", "### Done"), encoding="utf-8")
+    title.write_text(TITLE, encoding="utf-8")
+    result = subprocess.run([sys.executable, "-I", str(TRAIL), "form", "--body", str(body), "--title-file", str(title),
+                             "--out", str(out)], capture_output=True, text=True, encoding="utf-8", check=False)
+    assert result.returncode == 4 and not json.loads(result.stdout)["ok"]
+    assert not out.exists()
+
+
+def test_the_pull_request_is_written_as_github_takes_it(trail, tmp_path):
+    issue_json, body, out = tmp_path / "issue.json", tmp_path / "pr-body.md", tmp_path / "pr-new.json"
+    issue_json.write_text(json.dumps({"number": 12, "title": TITLE, "body": DRAFT}), encoding="utf-8")
+    body.write_text("Closes #12\n\nreport", encoding="utf-8")
+    result = subprocess.run([sys.executable, "-I", str(TRAIL), "pull", "--issue", str(issue_json), "--body", str(body),
+                             "--branch", "factory/issue-12", "--out", str(out)], capture_output=True, text=True,
+                            encoding="utf-8", check=False)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(out.read_text(encoding="utf-8")) == {"title": TITLE, "head": "factory/issue-12", "base": "main",
+                                                           "body": "Closes #12\n\nreport"}
