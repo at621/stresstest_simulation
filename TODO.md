@@ -16,7 +16,8 @@ The factory (`/factory`, [docs/factory/README.md](docs/factory/README.md)) is bu
 
 ### Steps
 
-- [ ] Install the GitHub CLI and run `gh auth login`; restart VS Code.
+- [x] Install the GitHub CLI and run `gh auth login` (11 December 2026: gh 2.106.1 in `C:/Program Files/GitHub CLI/`).
+- [ ] Restart VS Code, so that its sessions find `gh` on the PATH.
 - [ ] Check the repository's visibility and plan: protection on a private repository needs a paid plan. Then set merge commits only and protect `main` ([runbook](docs/runbook.md#setting-it-up)).
 - [ ] Update the `claude` on the PATH (2.1.263 today; Fable 5.2 needs 2.1.290 or later). The VS Code extension is already newer.
 - [ ] First run, manual path: file "R3: block a blank `snapshot_date`" (the input-checks item below) with the form, run `/factory N`, approve with `build`, merge. Check that the three comments name three models, each with an action log.
