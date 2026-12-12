@@ -639,6 +639,7 @@ def test_a_review_gives_its_risk_and_whether_it_did_what_was_asked(trail):
     assert trail.risk(REVIEW) == "low" and trail.asked(REVIEW) == "yes"
     assert trail.risk("Risk: **High**, it moves results") == "high"
     assert trail.risk("Risk: tiny") == "" and trail.asked("no such line") == ""
+    assert trail.risk("Risk: `medium`") == "medium" and trail.asked("**Did what was asked:** `yes`") == "yes"
     assert trail.section(REVIEW, "Summary").startswith("The page title turns blue")
     assert trail.section(REVIEW, "Summary").endswith("nothing else.")
     assert trail.section(REVIEW, "Against the request").count("\n- ") == 1
@@ -650,7 +651,8 @@ def test_a_review_gives_its_risk_and_whether_it_did_what_was_asked(trail):
     (REVIEW.replace("Did what was asked: yes", "Did what was asked: partly"), False),
     (REVIEW.replace("Risk: low\n", ""), False),
     (REVIEW.replace("APPROVE", "CHANGES REQUESTED", 1), False),
-], ids=["approved", "partly", "no-risk", "changes-requested"])
+    (REVIEW.replace("## Summary", "## Overview"), False),
+], ids=["approved", "partly", "no-risk", "changes-requested", "no-summary"])
 def test_a_review_passes_only_when_approved_complete_and_it_did_what_was_asked(trail, report, passes):
     assert trail.passes(report) is passes
 
@@ -704,6 +706,17 @@ def test_a_summary_is_refused_for_another_agent_or_an_incomplete_report(trail, t
     with pytest.raises(trail.Incomplete, match="Against the request"):
         trail.summary(trail.read_transcript(trail.find_transcript("r5", projects)), issue=12, pr=7, round=1,
                       sha="h1", link="x", changed=[])
+
+
+def test_a_long_summary_still_fits_githubs_limit(trail, tmp_path):
+    long = REVIEW.replace("## Against the request\n", "## Against the request\n" + "- met, a line.\n" * 6000)
+    projects = write_transcript(tmp_path, "r9", "change-reviewer", reviewer_records(long))
+    changed = [trail.Changed(f"src/stress/module_{n:04d}.py", n, 1) for n in range(400)]
+    body = trail.summary(trail.read_transcript(trail.find_transcript("r9", projects)), issue=12, pr=7, round=1,
+                         sha="h1", link="x", changed=changed)
+    assert len(body) <= trail.GITHUB_LIMIT
+    assert "[cut to fit GitHub's limit]" in body and "200 more files not listed." in body
+    assert trail.markers(body)[0]["role"] == "review-summary"
 
 
 def test_a_summary_on_the_issue_does_not_change_the_next_step(trail):
@@ -818,6 +831,12 @@ def test_the_command_line_writes_the_summary_and_refuses_an_incomplete_report(tr
     assert result.returncode == 4 and "Risk" in result.stderr
     assert not out.exists()
 
+    projects = write_transcript(tmp_path, "r10", "planner", reviewer_records())
+    command[command.index("r7")] = "r10"
+    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=False)
+    assert result.returncode == 3 and "planner" in result.stderr
+    assert not out.exists()
+
 
 def test_the_command_line_reports_the_reviews_risk_and_whether_it_passes(trail, tmp_path):
     numstat = tmp_path / "numstat.txt"
@@ -831,4 +850,5 @@ def test_the_command_line_reports_the_reviews_risk_and_whether_it_passes(trail, 
     assert result.returncode == 0, result.stderr
     printed = json.loads(result.stdout)
     assert printed["risk"] == "low" and printed["asked"] == "yes" and printed["passes"] is True
+    assert printed["lacks"] == []
     assert "#### What changed" in out.read_text(encoding="utf-8")

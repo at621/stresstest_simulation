@@ -276,7 +276,7 @@ def results_moved(report: str) -> str:
 def choice(report: str, name: str, allowed: tuple[str, ...]) -> str:
     """The first word of a 'NAME: value' line, if it is one of the allowed values; otherwise ""."""
     words = field(report, name).lower().split()
-    word = words[0].strip(".,;:*") if words else ""
+    word = words[0].strip(".,;:*`") if words else ""
     return word if word in allowed else ""
 
 
@@ -297,10 +297,18 @@ def section(report: str, heading: str) -> str:
     return found.group(1).strip() if found else ""
 
 
+def lacks(report: str) -> list[str]:
+    """What a Reviewer's report lacks of the parts the issue's summary quotes."""
+    parts = {"the verdict line": verdict(report), "the Risk line": risk(report),
+             "the Did what was asked line": asked(report), "## Summary": section(report, "Summary"),
+             "## Against the request": section(report, "Against the request")}
+    return [name for name, value in parts.items() if not value]
+
+
 def passes(report: str) -> bool:
-    """A review the status `factory-review` may mark success: it approves, judges the risk, and finds that
-    the change does what was asked."""
-    return verdict(report) == "APPROVE" and bool(risk(report)) and asked(report) == "yes"
+    """A review the status `factory-review` may mark success: it approves, judges the risk, finds that the
+    change does what was asked, and has every part the issue's summary quotes."""
+    return verdict(report) == "APPROVE" and asked(report) == "yes" and not lacks(report)
 
 
 def diff_size(numstat: str) -> list[Changed]:
@@ -421,29 +429,31 @@ def summary(transcript: Transcript, *, issue: int | str, pr: int | str, round: i
     as `comment` does, and Incomplete when the report lacks a line or section quoted here."""
     expected = check_agent("change-reviewer", transcript)
     report = mask(transcript.report, root)
-    parts = {"the verdict line": verdict(report), "the Risk line": risk(report),
-             "the Did what was asked line": asked(report), "## Summary": section(report, "Summary"),
-             "## Against the request": section(report, "Against the request")}
-    missing = [name for name, value in parts.items() if not value]
+    missing = lacks(report)
     if missing:
         raise Incomplete(f"the report of transcript {transcript.agent_id} lacks " + ", ".join(missing))
-    found = parts["the verdict line"]
+    found = verdict(report)
     table = ("| | |\n|---|---|\n"
              f"| Verdict | **{found}** |\n"
-             f"| Did what was asked | {parts['the Did what was asked line']} |\n"
-             f"| Risk | {parts['the Risk line']} |\n"
+             f"| Did what was asked | {asked(report)} |\n"
+             f"| Risk | {risk(report)} |\n"
              f"| Results moved | {results_moved(report) or 'not given'} |")
-    limit = (GITHUB_LIMIT - 4_000) // 2  # room for the table, the sizes and the link
 
-    def cut(text: str) -> str:
-        return text if len(text) <= limit else text[:limit] + "\n\n[cut to fit GitHub's limit]"
+    def build(said: str, checked: str) -> str:
+        return (f"### Reviewer's summary · `{expected.model}` · issue #{issue} · pull request #{pr} · "
+                f"head {sha[:7]}\n\n{table}\n\n{said}\n\n#### Against the request\n\n{checked}\n\n"
+                f"#### What changed, as git counts it\n\n{size_table(changed, root)}\n\nThe full review, with "
+                f"its findings, grounds and action log: {link}\n\n<sub>Taken word for word from the report of "
+                f"agent <code>{transcript.agent_id}</code>; the files and rows are git's.</sub>\n\n"
+                f"{marker('review-summary', issue, round, sha, found)}\n")
 
-    return (f"### Reviewer's summary · `{expected.model}` · issue #{issue} · pull request #{pr} · "
-            f"head {sha[:7]}\n\n{table}\n\n{cut(parts['## Summary'])}\n\n#### Against the request\n\n"
-            f"{cut(parts['## Against the request'])}\n\n#### What changed, as git counts it\n\n"
-            f"{size_table(changed, root)}\n\nThe full review, with its findings, grounds and action log: "
-            f"{link}\n\n<sub>Taken word for word from the report of agent <code>{transcript.agent_id}</code>; "
-            f"the files and rows are git's.</sub>\n\n{marker('review-summary', issue, round, sha, found)}\n")
+    said, checked = section(report, "Summary"), section(report, "Against the request")
+    body = build(said, checked)
+    if len(body) > GITHUB_LIMIT:  # the two sections share what the rest leaves
+        room = max(0, (GITHUB_LIMIT - len(build("", "")) - 100) // 2)
+        marked = "\n\n[cut to fit GitHub's limit]"
+        body = build(*(text if len(text) <= room else text[:room] + marked for text in (said, checked)))
+    return body
 
 
 def note(text: str, *, issue: int | str, round: int | str = 0, sha: str = "") -> str:
@@ -690,6 +700,7 @@ def main(argv: list[str] | None = None) -> int:
                           "sort": field(report, "SORT").lower(), "outcome": field(report, "OUTCOME"),
                           "commit": field(report, "COMMIT"), "questions": field(report, "Questions for the owner"),
                           "risk": risk(report), "asked": asked(report), "passes": passes(report),
+                          "lacks": lacks(report) if args.role == "change-reviewer" else [],
                           "models": sorted(transcript.models),
                           "calls": len(transcript.calls), "characters": len(body),
                           "outside": outside(transcript.calls, args.root) if args.root else []}))
