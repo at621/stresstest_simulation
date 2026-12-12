@@ -630,6 +630,7 @@ Results moved: none
 Risk: low
 Did what was asked: yes
 Visual check: passed
+In one line: The page title turns blue in both colour schemes.
 
 ## Summary
 The page title turns blue through the existing `--run` token. Low risk: it is one line of CSS in the
@@ -707,25 +708,29 @@ def test_the_reviewers_comment_shows_what_changed(trail, tmp_path):
     projects = write_transcript(tmp_path, "r2", "change-reviewer", reviewer_records())
     body = trail.comment("change-reviewer", trail.read_transcript(trail.find_transcript("r2", projects)),
                          issue=12, round=1, sha="abc1234def", root=WORKTREE, changed=trail.diff_size(NUMSTAT))
-    assert body.index(REVIEW.strip()) < body.index("#### What changed") < body.index("<details>")
+    assert body.index("## Findings") < body.index("What changed, as git counts it") < body.index("Action log")
     assert "**3 files changed: 11 rows added, 1 row removed.**" in body
 
 
 def test_the_issue_gets_the_reviewers_summary_word_for_word(trail, tmp_path):
+    """The summary leads with the verdict, the risk and what happens next, the Reviewer's one line and a
+    line per check; the Reviewer's Summary, its check against the request and git's file table stay
+    behind collapsed sections, every word of them the Reviewer's (issue #8's summary was 2,900 characters
+    of prose for a two-file change)."""
     projects = write_transcript(tmp_path, "r3", "change-reviewer", reviewer_records())
     link = "https://github.com/o/r/pull/7#issuecomment-1"
     body = trail.summary(trail.read_transcript(trail.find_transcript("r3", projects)), issue=12, pr=7, round=1,
                          sha="abc1234def", link=link, changed=trail.diff_size(NUMSTAT), root=WORKTREE)
-    assert body.startswith("### Reviewer's summary · `claude-opus-5-5` · issue #12 · pull request #7 · "
-                           "head abc1234")
-    for row in ("| Verdict | **APPROVE** |", "| Did what was asked | yes |", "| Risk | low |",
-                "| Results moved | none |"):
-        assert row in body
+    assert body.startswith("### APPROVED · Low risk · Ready for you to merge\n\n"
+                           "The page title turns blue in both colour schemes.\n")
     assert trail.section(REVIEW, "Summary") in body
     assert trail.section(REVIEW, "Against the request") in body
+    assert body.index("✅ Did all that was asked") < body.index("<details>") < body.index(
+        trail.section(REVIEW, "Summary"))
     assert "**3 files changed: 11 rows added, 1 row removed.**" in body
-    assert link in body
+    assert f"[Review]({link})" in body
     assert "nobody opened the page" not in body, "the findings stay on the pull request"
+    assert "`claude-opus-5-5`" in body
     assert trail.markers(body) == [{"role": "review-summary", "issue": "12", "round": "1", "sha": "abc1234def",
                                     "verdict": "APPROVE", "sort": "", "risk": "low"}]
 
@@ -860,7 +865,7 @@ def test_the_command_line_writes_the_summary_and_refuses_an_incomplete_report(tr
                "--numstat", str(numstat), "--root", WORKTREE, "--projects", str(projects), "--out", str(out)]
     result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=False)
     assert result.returncode == 0, result.stderr
-    assert out.read_text(encoding="utf-8").startswith("### Reviewer's summary")
+    assert out.read_text(encoding="utf-8").startswith("### APPROVED · Low risk")
 
     projects = write_transcript(tmp_path, "r7", "change-reviewer", reviewer_records(REVIEW.replace("Risk: low\n", "")))
     out.unlink()
@@ -889,7 +894,7 @@ def test_the_command_line_reports_the_reviews_risk_and_whether_it_passes(trail, 
     printed = json.loads(result.stdout)
     assert printed["risk"] == "low" and printed["asked"] == "yes" and printed["passes"] is True
     assert printed["lacks"] == []
-    assert "#### What changed" in out.read_text(encoding="utf-8")
+    assert "What changed, as git counts it" in out.read_text(encoding="utf-8")
 
 
 # --- the visual check of a page ---------------------------------------------------------------------
@@ -954,7 +959,7 @@ def test_the_summary_shows_the_visual_check_of_a_ui_change(trail, tmp_path):
     projects = write_transcript(tmp_path, "v3", "change-reviewer", reviewer_records(REVIEW))
     transcript = trail.read_transcript(trail.find_transcript("v3", projects))
     body = trail.summary(transcript, issue=12, pr=7, round=1, sha="h1", link="x", changed=trail.diff_size(UI_NUMSTAT))
-    assert "| Visual check | passed |" in body
+    assert "\n✅ Visual check passed: light, dark and mobile\n" in body
     body = trail.summary(transcript, issue=12, pr=7, round=1, sha="h1", link="x",
                          changed=trail.diff_size("1\t1\tsrc/stress/cli.py\n"))
     assert "Visual check" not in body
@@ -983,3 +988,167 @@ def test_the_factory_makes_the_visual_evidence_before_the_review():
     review = skill.split("\n## review\n", 1)[1].split("\n## ", 1)[0]
     assert review.index("visual.py") < review.index("Call the `change-reviewer` agent")
     assert "Visual evidence: `<C>/visual`" in review
+
+
+# --- a short summary, and the full reports folded away -----------------------------------------------
+# The owner reads the verdict, the risk, what happens next and a line per check at a glance; every
+# report stays on GitHub word for word, behind collapsed sections (12 December 2026).
+
+GATE = """Commit 1a2b3c4 passed the pre-commit gate on this machine: the O1 check, ruff, the import rules, the full
+test suite and the control room's tests.
+1037 passed, 7 warnings in 335.48s (0:05:35)
+255 passed, 7 warnings in 136.85s (0:02:16)
+"""
+SMALL_GATE = "Commit 1a2b3c4 passed the pre-commit gate for a small change on this machine.\n" \
+             "pre-commit: small change, full test suite skipped\n"
+PLAN_URL = "https://github.com/o/r/issues/12#issuecomment-11"
+ISSUE_JSON = {"number": 12, "comments": [
+    {"author": {"login": "someone"}, "createdAt": "2026-12-12T09:00:00Z", "url": "x", "body": "a question"},
+    {"author": {"login": OWNER}, "createdAt": "2026-12-12T10:00:00Z", "url": PLAN_URL,
+     "body": "plan\n<!-- factory:role=planner issue=12 round=1 sha= verdict= sort=small risk= -->"}]}
+PR_JSON = {"number": 7, "url": "https://github.com/o/r/pull/7", "createdAt": "2026-12-12T10:05:00Z"}
+
+
+def test_the_reviewer_gives_the_owner_one_line(trail):
+    text = (AGENTS / "change-reviewer.md").read_text(encoding="utf-8")
+    assert "In one line: <" in text
+    assert trail.headline(REVIEW) == "The page title turns blue in both colour schemes."
+    assert "the In one line line" in trail.lacks(REVIEW.replace("In one line:", "Briefly:"))
+
+
+def test_the_tests_the_gate_ran_are_counted_from_its_log(trail):
+    assert trail.gate_line(GATE) == "✅ 1037 tests passed, and 255 in the control room"
+    assert trail.gate_line("1037 passed\n") == "✅ 1037 tests passed"
+    assert trail.gate_line("3 failed, 1034 passed\n").startswith("❌")
+    assert trail.gate_line(SMALL_GATE) == "➖ The gate skipped the test suites: a small change"
+    assert trail.gate_line("") == "❔ The gate's log was not read"
+    assert trail.gate_line("CI gate: success") == "❔ No test count in the gate's log"
+
+
+@pytest.mark.parametrize("numstat, line", [
+    ("1\t1\tcontrol_room/index.html\n", "✅ No engine code changed"),
+    ("4\t1\tsrc/stress/cli.py\n2\t0\tfoundation/synth.py\n1\t1\tdocs/a.md\n", "⚠️ Engine code changed: 2 files"),
+])
+def test_the_summary_says_whether_engine_code_changed(trail, numstat, line):
+    assert line in trail.check_lines(REVIEW, trail.diff_size(numstat), GATE)
+
+
+@pytest.mark.parametrize("moved, line", [("none", "✅ No numerical impact"),
+                                         ("as planned", "⚠️ Results moved, as planned"),
+                                         ("not as planned", "❌ Results moved, not as planned")])
+def test_the_summary_says_whether_results_moved(trail, moved, line):
+    report = REVIEW.replace("Results moved: none", f"Results moved: {moved}")
+    assert line in trail.check_lines(report, trail.diff_size(NUMSTAT), GATE)
+
+
+def test_the_summary_shows_the_visual_check_only_for_a_page(trail):
+    lines = trail.check_lines(REVIEW, trail.diff_size(UI_NUMSTAT), GATE)
+    assert "✅ Visual check passed: light, dark and mobile" in lines
+    lines = trail.check_lines(REVIEW, trail.diff_size("1\t1\tsrc/stress/cli.py\n"), GATE)
+    assert not any("Visual" in line for line in lines)
+
+
+@pytest.mark.parametrize("report, numstat, auto, state", [
+    (REVIEW, NUMSTAT, False, "ready"),
+    (REVIEW, NUMSTAT, True, "merging"),
+    (REVIEW.replace("Risk: low", "Risk: high"), NUMSTAT, True, "owner"),
+    (REVIEW, "1\t1\t.claude/skills/factory/trail.py\n", True, "rules"),
+    (REVIEW, "1\t1\ttests/controls/test_factory.py\n", True, "rules"),
+    (REVIEW.replace("APPROVE", "CHANGES REQUESTED", 1), NUMSTAT, True, "fix"),
+    (REVIEW.replace("Did what was asked: yes", "Did what was asked: partly"), NUMSTAT, False, "stopped"),
+], ids=["manual", "automatic", "high-risk", "guardrail", "gate-rules", "changes-requested", "does-not-pass"])
+def test_the_summary_says_what_happens_next(trail, report, numstat, auto, state):
+    assert trail.state_for(report, trail.diff_size(numstat), auto) == state
+
+
+def test_the_summary_links_the_reports_and_times_the_run(trail, tmp_path):
+    projects = write_transcript(tmp_path, "s1", "change-reviewer", reviewer_records())
+    body = trail.summary(trail.read_transcript(trail.find_transcript("s1", projects)), issue=12, pr=7, round=1,
+                         sha="abc1234def", link="https://github.com/o/r/pull/7#issuecomment-3",
+                         changed=trail.diff_size(UI_NUMSTAT), gate=GATE, issue_json=ISSUE_JSON, pr_json=PR_JSON,
+                         evidence="https://github.com/o/r/pull/7#issuecomment-2", auto=True,
+                         now=trail.datetime.fromisoformat("2026-12-12T10:14:12+00:00"))
+    assert body.startswith("### APPROVED · Low risk · Merging automatically once CI's gate is green\n")
+    assert "\n2 files · +33 / −3 · 14 min 12 s\n" in body
+    assert (f"[Plan]({PLAN_URL}) · [Implementation](https://github.com/o/r/pull/7) · "
+            "[Review](https://github.com/o/r/pull/7#issuecomment-3) · "
+            "[Evidence](https://github.com/o/r/pull/7#issuecomment-2)") in body
+    for line in ("✅ 1037 tests passed, and 255 in the control room", "✅ Visual check passed: light, dark and mobile",
+                 "✅ No engine code changed", "✅ No numerical impact", "✅ Did all that was asked"):
+        assert f"\n{line}\n" in body, line
+
+
+def test_a_summary_kept_for_the_merge_is_restated_once_merged_or_stopped(trail, tmp_path):
+    projects = write_transcript(tmp_path, "s2", "change-reviewer", reviewer_records())
+    body = trail.summary(trail.read_transcript(trail.find_transcript("s2", projects)), issue=12, pr=7, round=1,
+                         sha="h1", link="x", changed=trail.diff_size(NUMSTAT), auto=True)
+    merged = trail.restate(body, "merged")
+    assert merged.startswith("### APPROVED · Low risk · Automatically merged\n")
+    assert merged.split("\n", 1)[1] == body.split("\n", 1)[1]
+    stopped = trail.restate(body, "stopped", "main moved since the review")
+    assert stopped.startswith("### APPROVED · Low risk · Stopped: main moved since the review\n")
+    with pytest.raises(ValueError):
+        trail.restate("### Orchestrator · issue #12\n\nnote", "merged")
+
+
+def test_the_evidence_holds_the_gate_and_the_visual_check(trail):
+    body = trail.evidence(issue=12, round=1, sha="abc1234def", gate=GATE, visual="#### Visual check\n\n| a | b |\n")
+    assert body.startswith("### Evidence · issue #12 · head abc1234")
+    assert "1037 passed, 7 warnings" in body and "#### Visual check" in body
+    assert trail.markers(body)[0]["role"] == "evidence"
+    assert "Visual check" not in trail.evidence(issue=12, round=1, sha="h1", gate=GATE)
+    planned = issue(["build"], [plan_comment(trail), ("owner-login", body)])
+    assert trail.next_step(planned, pr("h1"), OWNER)[0] == "review", "evidence is not a review"
+
+
+def test_an_agents_report_is_folded_but_for_what_the_owner_acts_on(trail, tmp_path):
+    report = ("SORT: major\nSCOPE: block a blank date\n\n## Plan\nFiles: src/stress/r3.py\n\n## What I read\n"
+              "- the design\n\n## Options considered\nnone better\n")
+    folded = trail.fold(report, "planner")
+    assert folded.startswith("SORT: major\nSCOPE: block a blank date\n\n## Plan\nFiles: src/stress/r3.py\n\n")
+    assert "<details><summary>What I read</summary>\n\n- the design\n\n</details>" in folded
+    assert "<details><summary>Options considered</summary>\n\nnone better\n\n</details>" in folded
+    review = trail.fold(REVIEW, "change-reviewer")
+    assert "## Findings\n1. **blocking**" in review or "## Findings\n1. **advisory**" in review
+    assert "<details><summary>Summary</summary>" in review
+    assert "<details><summary>What I built</summary>" in trail.fold(
+        "OUTCOME: ready\nCOMMIT: x\n\n## What I built\nr3\n\n## Effect on results\nnone\n", "builder")
+    assert trail.fold("OUTCOME: ready\nno sections", "builder") == "OUTCOME: ready\nno sections"
+
+
+def test_the_factory_posts_the_evidence_and_keeps_an_automatic_summary_for_the_merge():
+    skill = (ROOT / ".claude" / "skills" / "factory" / "SKILL.md").read_text(encoding="utf-8")
+    review = skill.split("\n## review\n", 1)[1].split("\n## ", 1)[0]
+    assert "$T evidence" in review and "--evidence <" in review
+    assert "`merging`" in review
+    merge = skill.split("\n## merge\n", 1)[1].split("\n## ", 1)[0]
+    assert "$T restate" in merge and "--state merged" in merge and "--state stopped" in merge
+
+
+def test_the_command_line_writes_the_evidence_and_restates_a_kept_summary(trail, tmp_path):
+    gate, page, evidence = tmp_path / "gate.txt", tmp_path / "checks.md", tmp_path / "evidence.md"
+    gate.write_text(GATE, encoding="utf-8")
+    page.write_text("#### Visual check\n", encoding="utf-8")
+    result = subprocess.run([sys.executable, "-I", str(TRAIL), "evidence", "--issue", "12", "--sha", "abc1234def",
+                             "--gate", str(gate), "--visual", str(page), "--out", str(evidence)],
+                            capture_output=True, text=True, encoding="utf-8", check=False)
+    assert result.returncode == 0, result.stderr
+    assert "1037 passed" in evidence.read_text(encoding="utf-8")
+
+    numstat, kept, final = tmp_path / "numstat.txt", tmp_path / "summary.md", tmp_path / "final.md"
+    numstat.write_text(NUMSTAT, encoding="utf-8")
+    projects = write_transcript(tmp_path, "s3", "change-reviewer", reviewer_records())
+    result = subprocess.run([sys.executable, "-I", str(TRAIL), "summary", "--agent-id", "s3", "--issue", "12", "--pr",
+                             "7", "--sha", "abc1234def", "--link", "x", "--numstat", str(numstat), "--gate", str(gate),
+                             "--auto", "--projects", str(projects), "--out", str(kept)],
+                            capture_output=True, text=True, encoding="utf-8", check=False)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["state"] == "merging"
+    result = subprocess.run([sys.executable, "-I", str(TRAIL), "restate", "--in", str(kept), "--state", "merged",
+                             "--out", str(final)], capture_output=True, text=True, encoding="utf-8", check=False)
+    assert result.returncode == 0, result.stderr
+    assert final.read_text(encoding="utf-8").startswith("### APPROVED · Low risk · Automatically merged\n")
+    result = subprocess.run([sys.executable, "-I", str(TRAIL), "restate", "--in", str(evidence), "--state", "merged",
+                             "--out", str(tmp_path / "no.md")], capture_output=True, text=True, encoding="utf-8",
+                            check=False)
+    assert result.returncode == 4 and not (tmp_path / "no.md").exists()

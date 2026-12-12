@@ -14,7 +14,7 @@ The orchestrator's exact steps are in [`.claude/skills/factory/SKILL.md`](../../
    - Either way the issue has What, Why, Kind, Results, IDs, Done when, Out of scope and Approvals. It holds one change, and "Done when" is a check a machine can run.
 2. **The plan** appears on the issue as the Planner's comment.
 3. **Approve** by adding the label `build` to the issue, then run `/factory N` again. To change the plan instead, comment on the issue and run `/factory N`: the Planner plans again with your comment.
-4. The Builder builds on the branch `factory/issue-N`, the session opens the pull request, and the Reviewer's verdict appears on it with the status `factory-review`. The issue gets the Reviewer's summary: its verdict, how risky the change is (low, medium or high), whether it did what was asked, whether results moved, a line for each point of Done when and Out of scope, the files and rows git counts, and a link to the full review. For a change to a page (the control room, or an HTML page under `docs/`), the session first screenshots it in light, dark and mobile views and measures the colours the browser computes; the Reviewer opens every screenshot before it judges, and the measured table is posted on the pull request ([visual check](#the-visual-check)). On CHANGES REQUESTED the Builder fixes and the Reviewer looks again, twice at most; then the label `needs-human` stops it.
+4. The Builder builds on the branch `factory/issue-N`, the session opens the pull request, and the Reviewer's verdict appears on it with the status `factory-review`. The issue gets a short summary ([below](#the-summary-on-the-issue)): the verdict, the risk and what happens next, one line from the Reviewer, a line per check, and links to every report. For a change to a page (the control room, or an HTML page under `docs/`), the session first screenshots it in light, dark and mobile views and measures the colours the browser computes; the Reviewer opens every screenshot before it judges, and the measured table goes into the evidence comment on the pull request ([visual check](#the-visual-check)). On CHANGES REQUESTED the Builder fixes and the Reviewer looks again, twice at most; then the label `needs-human` stops it.
 5. **Merge** the pull request on GitHub once `gate` and `factory-review` are green.
 
 **Automatic approvals.** Choose "Automatic" under Approvals in the form, or run `/factory N --auto`. The session then approves the plan and merges the pull request itself, but only when the plan has no questions and is small or major, the CI gate is green, the Reviewer approves, finds that the change did what was asked and judges its risk low or medium, results moved only as planned, `main` has not moved since the review, and no guardrail changed: a change to `.claude/`, `.github/`, the git hooks, a `CLAUDE.md`, `docs/spec/` or an input set, or to the gate's own rules (`pyproject.toml`, `uv.lock`, `tests/ci_gate.py`, `tests/traceability.py`, `tests/conftest.py`, `tests/controls/`), is always merged by you.
@@ -32,7 +32,7 @@ The project's settings let the factory's `gh` and git commands run without askin
 | Approve | You, or the session if automatic | | The label `build` |
 | Build | `builder` (`.claude/agents/builder.md`): edits and runs only in its worktree | Sonnet 5.5 | Commits on `factory/issue-N` and the pull request, whose description is its report: the failing tests before the fix, what it built, the checks, the effect on results |
 | Gate | The pre-commit hook on each commit, then CI | | The check `gate` |
-| Visual check | The session, for a change to a page (`visual.py`) | | A comment with the colours and contrast the browser measured in each view; the screenshots stay in `C:/tmp/factory/issue-N/context/visual/` |
+| Evidence | The session (`trail.py evidence`; `visual.py` for a change to a page) | | A comment with the gate the head passed and, for a page, the colours and contrast the browser measured in each view; the screenshots stay in `C:/tmp/factory/issue-N/context/visual/` |
 | Review | `change-reviewer` (`.claude/agents/change-reviewer.md`, factory mode): reads only | Opus 5.5 | A comment starting APPROVE or CHANGES REQUESTED, with the risk, whether it did what was asked, for a page its visual check, its findings and their grounds, and the files and rows changed; its summary on the issue; the status `factory-review` |
 | Merge | You, or the session if automatic | | A merge commit on `main`; the issue closes |
 
@@ -46,25 +46,55 @@ A change to how a page looks is proven by looking at the page, not by tests that
 uv run --script .claude/skills/factory/visual.py --root <worktree> --out <context>/visual --page control_room
 ```
 
-- **What it makes:** for each page, three views: light and dark at 1280×800, and a 390×844 phone in light. Each view gives a screenshot of the screen and one of the whole page. For every visible text it records the colour and background the browser computed and their WCAG contrast, and it notes a page wider than the screen and the page's script errors. `checks.json` holds it all; `checks.md`, the summary, is posted on the pull request.
+- **What it makes:** for each page, three views: light and dark at 1280×800, and a 390×844 phone in light. Each view gives a screenshot of the screen and one of the whole page. For every visible text it records the colour and background the browser computed and their WCAG contrast, and it notes a page wider than the screen and the page's script errors. `checks.json` holds it all; `checks.md`, the summary, goes into the evidence comment on the pull request.
 - **What it needs:** uv and an installed Edge or Chrome. uv fetches Playwright the first time, from the dependency the script names itself; the project's environment and `uv.lock` do not change, and no browser is downloaded. For the control room it starts that worktree's own room on a free port and stops it afterwards.
 - **What the Reviewer does:** reads `checks.md`, opens every screenshot, and reports `Visual check: passed`, `failed` or `not needed`. A page change passes `factory-review` only with `passed`. The script measures and fails nothing; text below AA is listed for the Reviewer to weigh.
 - **If it cannot run** (exit 5: no browser, or the room does not start), the session posts its message, adds `needs-human` and stops.
 - The screenshots stay on your machine, in `C:/tmp/factory/issue-N/context/visual/`, and are not posted.
 
+## The summary on the issue
+
+The Reviewer's summary is what you read first, so it is short:
+
+```
+### APPROVED · Low risk · Automatically merged
+
+Yellow title background implemented in both colour schemes.
+
+✅ 1037 tests passed, and 255 in the control room
+✅ Visual check passed: light, dark and mobile
+✅ No engine code changed
+✅ No numerical impact
+✅ Did all that was asked
+
+2 files · +31 / −3 · 14 min 12 s
+
+[Plan] · [Implementation] · [Review] · [Evidence]
+▸ The Reviewer's summary and its check against the request
+▸ What changed, as git counts it
+```
+
+- **The head:** the verdict, the risk the Reviewer judged, and what happens next: ready for you to merge, high risk (you review and merge), it changes the factory's or the gate's own rules (you merge), sent back to the Builder, stopped and why, or automatically merged. With approvals automatic, the summary waits until the merge is done or stopped, so that its head says which.
+- **The sentence** is the Reviewer's `In one line:`.
+- **The checks:** the tests passed, counted from the gate's log (or that the gate skipped them for a small change); the visual check, for a page only; whether any file in `src/stress/` or `foundation/` changed; whether results moved; whether it did all that was asked. ✅ is fine, ⚠️ is for you to look at, ❌ is a failure, ❔ means not given.
+- **The size and time:** files and rows as git counts them, and the time from the factory's first comment on the issue.
+- **The links:** the Planner's comment, the pull request (whose description is the Builder's report), the Reviewer's comment and the evidence comment: the gate the head passed, in the hook's words, and the visual check's table for a page.
+- **Folded:** the Reviewer's Summary and Against the request sections, word for word, and git's table of files.
+
 ## What each comment holds
 
 ```
 ### Planner · `claude-opus-5-5` · issue #12 · round 1
-<the agent's report, word for word: the plan or verdict, then What I read, Options considered,
- Decision and its grounds, Risks and open points>
+<the agent's report, word for word: the lines before its first section, then each section, shown as
+ written when you act on it (the Planner's Plan, the Builder's Effect on results and Deviations from
+ the plan, the Reviewer's Findings) and folded behind a collapsed heading otherwise>
 ▸ Action log: 31 tool calls (Read 20, Grep 6, Glob 5), from the agent's transcript
 <sub>Agent a1b2… · model read from its transcript · 4 min 10 s</sub>
 ```
 
 `.claude/skills/factory/trail.py` builds it from the agent's own transcript (`~/.claude/projects/.../subagents/agent-<id>.jsonl`):
 
-- **The report** is what the agent hands back at the end (its `SubagentHandback` call; failing that, its last text), as it wrote it. The session does not retell it. The action log counts each tool call once.
+- **The report** is what the agent hands back at the end (its `SubagentHandback` call; failing that, its last text), as it wrote it. The session does not retell it. Folding moves no word: a folded section's heading becomes the label you click. The action log counts each tool call once.
 - **The model** in the header is the one the transcript shows. If any message came from another model, or the transcript is another agent's, no comment is posted.
 - **The action log** lists the input of every tool call: each file read, each search and each command. It never includes what a call returned.
 - **Masking:** paths are shown relative to the worktree, and the home folder, secrets and the protected folders' names are masked. The comment is cut to GitHub's 65,536 characters, starting with the action log.
