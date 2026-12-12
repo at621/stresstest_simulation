@@ -987,12 +987,38 @@ def test_the_page_does_not_compare_the_files_with_the_requirements():
     assert "differences" not in server.Control(nb.RUNS_DIR).preflight({"document": with_hash(PLAIN), "name": "check"})
 
 
-def test_the_page_title_is_in_the_pages_blue():
+def test_the_page_title_sits_on_a_yellow_band():
+    import colorsys
+
     page = server.PAGE.read_text(encoding="utf-8")
     style = page[page.index("<style>"):page.index("</style>")]
     rules = re.findall(r"([^{}]+)\{([^{}]*)\}", style)
     title = [body for selector, body in rules if selector.strip() == ".top h1"]
-    assert len(title) == 1 and "color: var(--run)" in title[0]
+    assert len(title) == 1
+    assert "background: var(--title-bg)" in title[0] and "color: var(--title-ink)" in title[0]
+    assert "var(--run)" not in title[0]
+
+    def tokens(block):
+        found = dict(re.findall(r"--(title-bg|title-ink):\s*(#[0-9a-fA-F]{6})\b", block))
+        assert set(found) == {"title-bg", "title-ink"}, block
+        return {name: tuple(int(value[i:i + 2], 16) / 255 for i in (1, 3, 5)) for name, value in found.items()}
+
+    def luminance(rgb):
+        r, g, b = (c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    dark_at = style.index("@media (prefers-color-scheme: dark)")
+    light = style[style.index(":root"):dark_at]
+    dark = style[dark_at:]
+    dark = dark[:dark.index("\n}")]
+    for block in (light, dark):
+        found = tokens(block)
+        hue, lightness, saturation = colorsys.rgb_to_hls(*found["title-bg"])
+        assert 40 <= hue * 360 <= 65 and saturation >= 0.6 and lightness >= 0.45, found
+        ink, band = luminance(found["title-ink"]), luminance(found["title-bg"])
+        assert ink <= 0.05, found
+        assert (band + 0.05) / (ink + 0.05) >= 4.5, found
+
     headings = [body for selector, body in rules if re.search(r"\bh[23]\b", selector)]
     assert headings and not any("color: var(--run)" in body for body in headings)
 

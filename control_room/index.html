@@ -18,6 +18,7 @@
   --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1baf7a; --series-4: #eda100; --series-5: #e87ba4; --series-6: #008300; --series-7: #6250d6; --series-8: #e34948;
   --stage-1: #86b6ef; --stage-2: #2a78d6; --stage-3: #104281;
   --grid: #e6e9ee; --axis: #c3cad3;
+  --title-bg: #ffd60a; --title-ink: #1a1a1a;
   --sans: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
@@ -32,6 +33,7 @@
     --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70; --series-4: #c98500; --series-5: #d55181; --series-6: #008300; --series-7: #9085e9; --series-8: #e66767;
     --stage-1: #184f95; --stage-2: #3987e5; --stage-3: #9ec5f4;
     --grid: #232c37; --axis: #3a4552;
+    --title-bg: #f5c400; --title-ink: #14110a;
   }
 }
 * { box-sizing: border-box; }
@@ -47,7 +49,7 @@ button, select, input, textarea { font: inherit; color: inherit; }
 .small { font-size: 12px; }
 .quiet { color: var(--muted); }
 .top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding-bottom: 8px; }
-.top h1 { font-size: 17px; line-height: 1.2; font-weight: 600; color: var(--run); }
+.top h1 { font-size: 17px; line-height: 1.2; font-weight: 600; background: var(--title-bg); color: var(--title-ink); padding: 3px 10px; border-radius: 4px; }
 .notice { border: 1px solid var(--line); background: var(--surface-2); border-radius: 8px; padding: 7px 11px; font-size: 12.5px; margin: 0 0 8px; }
 .notice.warn { border-color: var(--warn-line); background: var(--warn-soft); }
 .notice.block { border-color: var(--block-line); background: var(--block-soft); }
