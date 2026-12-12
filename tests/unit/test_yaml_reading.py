@@ -1,4 +1,4 @@
-"""R1 reads its YAML files with PyYAML's C reader, which gives the same documents as the
+"""R2 reads its YAML files with PyYAML's C reader, which gives the same documents as the
 Python reader in a fraction of the time (each run reads the 124 KB scenarios file)."""
 
 from types import SimpleNamespace
@@ -8,13 +8,15 @@ import yaml
 
 from stress import ingest
 from stress.contracts.errors import Block, BlockingError
-from tests.support import ROOT
+from tests.support import CURRENT_INPUT_SET, INPUTS_DIR
 
-CURRENT_SET = ROOT / "inputs" / "5a296ffe0e198705"
+CURRENT_SET = INPUTS_DIR / CURRENT_INPUT_SET
 
 
 @pytest.mark.req("DAT-02")
 def test_the_inputs_are_read_with_the_c_reader():
+    # On purpose: the Python fallback is several times slower, so an environment without the C
+    # reader fails here rather than quietly losing the speed-up.
     assert yaml.__with_libyaml__, "PyYAML is installed without its C reader"
     assert ingest.YAML_LOADER is yaml.CSafeLoader
 
