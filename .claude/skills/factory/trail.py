@@ -515,7 +515,7 @@ def gate_line(gate: str) -> str:
     them, in the order the gate runs the suites: a count in prose, such as an earlier commit's, does not."""
     if not gate.strip():
         return "❔ The gate's log was not read"
-    if "small change, full test suite skipped" in gate:
+    if "small change, full test suite skipped" in gate or "pre-commit gate for a small change" in gate:
         return "➖ The gate skipped the test suites: a small change"
     runs = [line for line in gate.splitlines() if TEST_RUN.search(line)][-2:]
     failed = [int(count) for line in runs for count in re.findall(r"\b(\d+) failed\b", line)]
@@ -582,16 +582,22 @@ def restate(body: str, state: str, reason: str = "") -> str:
     return " · ".join(parts[:2]) + " · " + STATES[state].format(reason=reason or UNSTATED) + "\n" + rest
 
 
-def started(issue_json: dict | None) -> datetime | None:
+def owned(issue_json: dict | None, owner: str = "") -> list[dict]:
+    """The issue's comments, only the owner's when the owner is given: as for `next_step`, a marker in
+    anyone else's comment counts for nothing."""
+    return [item for item in (issue_json or {}).get("comments") or [] if not owner or login(item) == owner]
+
+
+def started(issue_json: dict | None, owner: str = "") -> datetime | None:
     """When the factory first wrote on the issue."""
-    for item in (issue_json or {}).get("comments") or []:
+    for item in owned(issue_json, owner):
         if markers(item.get("body", "")) and item.get("createdAt"):
             return datetime.fromisoformat(item["createdAt"])
     return None
 
 
-def plan_link(issue_json: dict | None) -> str:
-    links = [item.get("url", "") for item in (issue_json or {}).get("comments") or []
+def plan_link(issue_json: dict | None, owner: str = "") -> str:
+    links = [item.get("url", "") for item in owned(issue_json, owner)
              if any(mark["role"] == "planner" for mark in markers(item.get("body", "")))]
     return links[-1] if links else ""
 
@@ -599,7 +605,7 @@ def plan_link(issue_json: dict | None) -> str:
 def summary(transcript: Transcript, *, issue: int | str, pr: int | str, round: int | str, sha: str, link: str,
             changed: list[Changed], root: str | None = None, gate: str = "", issue_json: dict | None = None,
             pr_json: dict | None = None, evidence: str = "", auto: bool = False, state: str = "",
-            reason: str = "", now: datetime | None = None) -> str:
+            reason: str = "", now: datetime | None = None, owner: str = "") -> str:
     """The Reviewer's summary for the issue, short enough to read at a glance: the verdict, the risk and
     what happens next; the Reviewer's one line; a line per check; the files, rows and time; links to the
     plan, the build, the review and the evidence. The Reviewer's Summary, its check against the request
@@ -617,10 +623,10 @@ def summary(transcript: Transcript, *, issue: int | str, pr: int | str, round: i
     added = sum(item.added or 0 for item in changed)
     removed = sum(item.removed or 0 for item in changed)
     size = f"{plural(len(changed), 'file')} · +{added} / −{removed}"
-    begun = started(issue_json)
+    begun = started(issue_json, owner)
     if begun:
         size += f" · {duration(int(((now or datetime.now(UTC)) - begun).total_seconds()))}"
-    links = [(name, url) for name, url in (("Plan", plan_link(issue_json)),
+    links = [(name, url) for name, url in (("Plan", plan_link(issue_json, owner)),
                                            ("Implementation", (pr_json or {}).get("url", "")),
                                            ("Review", link), ("Evidence", evidence)) if url]
     linked = " · ".join(f"[{name}]({url})" for name, url in links)
@@ -856,6 +862,7 @@ def main(argv: list[str] | None = None) -> int:
     summed.add_argument("--issue-json", help="gh issue view N --json ... output, for the plan's link and the time")
     summed.add_argument("--pr-json", help="gh pr view ... --json ... output, for the pull request's link")
     summed.add_argument("--evidence", default="", help="the link to the evidence comment on the pull request")
+    summed.add_argument("--owner", default="", help="the repository owner: only their comments time and link it")
     summed.add_argument("--auto", action="store_true", help="approvals are automatic for this issue")
     summed.add_argument("--state", choices=sorted(STATES), help="what happens next, if not as the merge rules say")
     summed.add_argument("--reason", default="", help="why it stopped, with --state stopped")
@@ -956,7 +963,7 @@ def main(argv: list[str] | None = None) -> int:
             body = summary(transcript, issue=args.issue, pr=args.pr, round=args.round, sha=args.sha, link=args.link,
                            changed=changed, root=args.root, gate=read(args.gate),
                            issue_json=read(args.issue_json, True), pr_json=read(args.pr_json, True),
-                           evidence=args.evidence, state=state, reason=args.reason)
+                           evidence=args.evidence, state=state, reason=args.reason, owner=args.owner)
         except WrongModel as exc:
             print(f"refused: {exc}", file=sys.stderr)
             return 3
