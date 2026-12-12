@@ -25,6 +25,7 @@ The factory (`/factory`, [docs/factory/README.md](docs/factory/README.md)) is bu
 - [ ] Run the protection check's new step for the factory's agents ([runbook](docs/runbook.md#the-factorys-agents)).
 - [ ] Decide whether an automatic run may also run `uv sync --frozen`, `mkdir -p C:/tmp/factory/...` and the Builder's checks (`uv run pytest`, `uv run ruff check`, `uv run lint-imports`) without a prompt. Today `.claude/settings.json` does not allow them, because they run code the Builder wrote, so a session whose permission mode asks can stop at a prompt mid-run (A47).
 - [ ] Decide whether to allow the visual check without a prompt: add `"Bash(uv run --script .claude/skills/factory/visual.py:*)"` to `permissions.allow` in `.claude/settings.json`. Claude Code may not widen its own permissions, so you make that edit (A49).
+- [ ] Let the visual check open the control room at a given step (a query parameter the page reads, or a click before the screenshots), so that a change to the run or outcomes steps shows too. Today it sees only the first step (A49).
 
 ## At the next input-set rebuild
 

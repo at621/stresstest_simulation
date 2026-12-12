@@ -171,3 +171,19 @@ def test_a_page_is_screenshot_in_three_views_and_its_contrast_measured(tmp_path)
     assert views["dark"]["judged"]["below_aa"] == [], "#ccc on #111 is readable"
     assert views["dark"]["judged"]["texts_by_tag"]["h1"][0]["background"] == "#ffd60a"
     assert "Faint text" in (out / "checks.md").read_text(encoding="utf-8")
+
+
+def test_a_page_the_change_removed_is_noted_not_refused(visual, tmp_path):
+    """git lists a deleted page among the changed files; there is nothing to show, so the check notes it and
+    goes on, rather than stopping the run (first review of pull request #10)."""
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "kept.html").write_text("<p>x</p>", encoding="utf-8")
+    assert visual.present(tmp_path, ["control_room", "docs/kept.html", "docs/gone.html"]) == (
+        ["control_room", "docs/kept.html"], ["docs/gone.html"])
+    text = visual.markdown({"pages": [], "removed": ["docs/gone.html"]})
+    assert "`docs/gone.html`" in text and "not in the checkout" in text
+
+
+def test_the_control_room_is_shown_at_its_first_step_and_says_so(visual):
+    text = visual.markdown({"pages": [{"page": "control_room", "views": {}}]})
+    assert "first step" in text

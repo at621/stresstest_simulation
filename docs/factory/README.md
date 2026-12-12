@@ -49,7 +49,8 @@ uv run --script .claude/skills/factory/visual.py --root <worktree> --out <contex
 - **What it makes:** for each page, three views: light and dark at 1280×800, and a 390×844 phone in light. Each view gives a screenshot of the screen and one of the whole page. For every visible text it records the colour and background the browser computed and their WCAG contrast, and it notes a page wider than the screen and the page's script errors. `checks.json` holds it all; `checks.md`, the summary, goes into the evidence comment on the pull request.
 - **What it needs:** uv and an installed Edge or Chrome. uv fetches Playwright the first time, from the dependency the script names itself; the project's environment and `uv.lock` do not change, and no browser is downloaded. For the control room it starts that worktree's own room on a free port and stops it afterwards.
 - **What the Reviewer does:** reads `checks.md`, opens every screenshot, and reports `Visual check: passed`, `failed` or `not needed`. A page change passes `factory-review` only with `passed`. The script measures and fails nothing; text below AA is listed for the Reviewer to weigh.
-- **If it cannot run** (exit 5: no browser, or the room does not start), the session posts its message, adds `needs-human` and stops.
+- **What it does not show:** the control room as it stands after its first step. The room shows one of its four steps at a time, and the check sees the page as it opens, so a change to the run or outcomes steps does not appear; the Reviewer judges such a change from the diff (TODO). A page the change removed is noted, not shown.
+- **If it cannot run** (exit 5 with its reason: no browser, the room does not start, the browser fails on a page), the session posts its message, adds `needs-human` and stops.
 - The screenshots stay on your machine, in `C:/tmp/factory/issue-N/context/visual/`, and are not posted.
 
 ## The summary on the issue
