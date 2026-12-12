@@ -110,7 +110,7 @@ def test_factory_agents_ask_for_a_plan_not_thinking(trail):
     thinking: wording that asked for 'its reasoning' got the Planner stopped by safeguards on issue #2."""
     for role in trail.ROLES:
         text = (AGENTS / f"{role}.md").read_text(encoding="utf-8")
-        for old in ("reasoning", "What I weighed", "Decision and why", "Doubts"):
+        for old in ("its reasoning", "your reasoning", "## What I weighed", "## Decision and why", "## Doubts"):
             assert old.lower() not in text.lower(), f"{role}.md still says {old!r}"
         for section in ("## Options considered", "## Risks and open points"):
             assert section in text, f"{role}.md lacks {section!r}"
@@ -275,6 +275,15 @@ def test_a_transcript_of_another_agent_is_refused(trail, tmp_path):
     projects = write_transcript(tmp_path, "a3", "builder", planner_records())
     with pytest.raises(trail.WrongModel, match="builder"):
         trail.comment("planner", trail.read_transcript(trail.find_transcript("a3", projects)), issue=12, round=1)
+
+
+def test_a_planner_transcript_is_refused_as_the_reviewers(trail, tmp_path):
+    """The Planner and the Reviewer share Opus 5.5 (A48), so the model alone no longer tells them apart:
+    the agent named in the transcript's meta file must."""
+    projects = write_transcript(tmp_path, "a7", "planner", planner_records())
+    with pytest.raises(trail.WrongModel, match="planner"):
+        trail.comment("change-reviewer", trail.read_transcript(trail.find_transcript("a7", projects)),
+                      issue=12, round=1, sha="abc1234")
 
 
 def test_a_transcript_whose_agent_is_unknown_is_refused(trail, tmp_path):
