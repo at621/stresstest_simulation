@@ -987,6 +987,16 @@ def test_the_page_does_not_compare_the_files_with_the_requirements():
     assert "differences" not in server.Control(nb.RUNS_DIR).preflight({"document": with_hash(PLAIN), "name": "check"})
 
 
+def test_the_page_title_is_in_the_pages_blue():
+    page = server.PAGE.read_text(encoding="utf-8")
+    style = page[page.index("<style>"):page.index("</style>")]
+    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", style)
+    title = [body for selector, body in rules if selector.strip() == ".top h1"]
+    assert len(title) == 1 and "color: var(--run)" in title[0]
+    headings = [body for selector, body in rules if re.search(r"\bh[23]\b", selector)]
+    assert headings and not any("color: var(--run)" in body for body in headings)
+
+
 def test_the_results_use_the_ebas_labels():
     page = server.PAGE.read_text(encoding="utf-8")
     assert all(label in page for label in ("Impairment losses", "Stock of provisions", "Stage 3 exposure",

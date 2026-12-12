@@ -41,10 +41,11 @@ class Role(NamedTuple):
     model: str
 
 
-# One model per role, so that no agent judges its own model's work. The agent files under
-# .claude/agents/ name the same models; a test holds them together.
+# The Builder never shares a model with the Planner or the Reviewer, so no model reviews code it wrote;
+# the Planner and the Reviewer may share one. The agent files under .claude/agents/ name the same
+# models; a test holds them together.
 ROLES = {
-    "planner": Role("Planner", "claude-fable-5-2"),
+    "planner": Role("Planner", "claude-opus-5-5"),
     "builder": Role("Builder", "claude-sonnet-5-5"),
     "change-reviewer": Role("Reviewer", "claude-opus-5-5"),
 }

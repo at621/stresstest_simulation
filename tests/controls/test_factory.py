@@ -73,7 +73,7 @@ def write_transcript(folder, agent_id, agent_type, records, session="session-1")
 PLAN = "SORT: major\nSCOPE: R3 blocks a blank snapshot_date with a reason code\n\n## Plan\nFiles: src/stress/r3.py"
 
 
-def planner_records(model="claude-fable-5-2"):
+def planner_records(model="claude-opus-5-5"):
     return [
         record(role="user", content=[{"type": "text", "text": "Plan issue #12"}]),
         record(model, [{"type": "thinking", "thinking": "", "signature": "x"},
@@ -91,14 +91,32 @@ def frontmatter(path):
     return yaml.safe_load(path.read_text(encoding="utf-8").split("---")[1])
 
 
-def test_each_factory_agent_runs_on_its_own_model(trail):
+def test_the_builder_never_shares_a_model_with_the_planner_or_the_reviewer(trail):
+    """The Planner and the Reviewer may share a model; the Builder may not, so no model reviews code it
+    wrote. The Planner left Fable 5.2 after its safeguards stopped it on issue #2 (12 December 2026)."""
     models = {}
     for role, expected in trail.ROLES.items():
         meta = frontmatter(AGENTS / f"{role}.md")
         assert meta["name"] == role
         assert meta["model"] == expected.model, role
         models[role] = meta["model"]
-    assert len(set(models.values())) == len(models), "two agents share a model: no second opinion"
+    assert models["planner"] == "claude-opus-5-5"
+    assert models["builder"] not in {models["planner"], models["change-reviewer"]}, \
+        "the Builder shares a model with the Planner or the Reviewer: no second opinion"
+
+
+def test_factory_agents_ask_for_a_plan_not_thinking(trail):
+    """An agent's report gives its plan or findings and their grounds, never a record of its internal
+    thinking: wording that asked for 'its reasoning' got the Planner stopped by safeguards on issue #2."""
+    for role in trail.ROLES:
+        text = (AGENTS / f"{role}.md").read_text(encoding="utf-8")
+        for old in ("its reasoning", "your reasoning", "## What I weighed", "## Decision and why", "## Doubts"):
+            assert old.lower() not in text.lower(), f"{role}.md still says {old!r}"
+        for section in ("## Options considered", "## Risks and open points"):
+            assert section in text, f"{role}.md lacks {section!r}"
+        assert "not a record of your internal thinking" in text, role
+    for role in ("planner", "change-reviewer"):
+        assert "## Decision and its grounds" in (AGENTS / f"{role}.md").read_text(encoding="utf-8"), role
 
 
 def test_no_factory_agent_can_spawn_agents_or_reach_github(trail):
@@ -148,7 +166,7 @@ def test_the_report_is_the_agents_last_text_word_for_word(trail, tmp_path):
     transcript = trail.read_transcript(trail.find_transcript("a1", projects))
     assert transcript.report == PLAN
     assert transcript.agent_type == "planner"
-    assert transcript.models == {"claude-fable-5-2"}
+    assert transcript.models == {"claude-opus-5-5"}
     assert [name for name, _ in transcript.calls] == ["Read", "Grep", "Glob"]
     assert transcript.seconds == 250
 
@@ -180,8 +198,8 @@ def test_a_resent_request_does_not_count_a_call_twice(trail, tmp_path):
 
 def test_a_call_repeated_under_one_id_is_counted_once(trail, tmp_path):
     call = tool("Read", file_path=f"{WORKTREE}/x.py")
-    records = [record("claude-fable-5-2", [call]), record("claude-fable-5-2", [call]),
-               record("claude-fable-5-2", [{"type": "text", "text": PLAN}])]
+    records = [record("claude-opus-5-5", [call]), record("claude-opus-5-5", [call]),
+               record("claude-opus-5-5", [{"type": "text", "text": PLAN}])]
     projects = write_transcript(tmp_path, "a6", "planner", records)
     assert len(trail.read_transcript(trail.find_transcript("a6", projects)).calls) == 1
 
@@ -236,7 +254,7 @@ def test_the_comment_names_role_model_and_issue_and_carries_the_report(trail, tm
     projects = write_transcript(tmp_path, "a1", "planner", planner_records())
     body = trail.comment("planner", trail.read_transcript(trail.find_transcript("a1", projects)),
                          issue=12, round=1, root=WORKTREE)
-    assert body.startswith("### Planner · `claude-fable-5-2` · issue #12 · round 1")
+    assert body.startswith("### Planner · `claude-opus-5-5` · issue #12 · round 1")
     assert PLAN in body
     assert "<details>" in body and "Action log: 3 tool calls" in body
     assert "| 1 | Read | `src/stress/validate/__init__.py` |" in body
@@ -257,6 +275,15 @@ def test_a_transcript_of_another_agent_is_refused(trail, tmp_path):
     projects = write_transcript(tmp_path, "a3", "builder", planner_records())
     with pytest.raises(trail.WrongModel, match="builder"):
         trail.comment("planner", trail.read_transcript(trail.find_transcript("a3", projects)), issue=12, round=1)
+
+
+def test_a_planner_transcript_is_refused_as_the_reviewers(trail, tmp_path):
+    """The Planner and the Reviewer share Opus 5.5 (A48), so the model alone no longer tells them apart:
+    the agent named in the transcript's meta file must."""
+    projects = write_transcript(tmp_path, "a7", "planner", planner_records())
+    with pytest.raises(trail.WrongModel, match="planner"):
+        trail.comment("change-reviewer", trail.read_transcript(trail.find_transcript("a7", projects)),
+                      issue=12, round=1, sha="abc1234")
 
 
 def test_a_transcript_whose_agent_is_unknown_is_refused(trail, tmp_path):

@@ -1,6 +1,6 @@
 # The software factory
 
-A change you file as a GitHub issue is planned, built and reviewed by three Claude Code agents, each on its own model, so that no model judges its own work. One Claude Code session drives them with `/factory N`, and every agent leaves its reasoning and a log of what it did on the issue or the pull request. You approve the plan and merge on GitHub, or say at the start that approvals are automatic.
+A change you file as a GitHub issue is planned, built and reviewed by three Claude Code agents. The Builder runs on a model of its own, so that no model reviews code it wrote. One Claude Code session drives them with `/factory N`, and every agent leaves its plan or findings, the grounds for them, and a log of what it did on the issue or the pull request. You approve the plan and merge on GitHub, or say at the start that approvals are automatic.
 
 The orchestrator's exact steps are in [`.claude/skills/factory/SKILL.md`](../../.claude/skills/factory/SKILL.md).
 
@@ -28,11 +28,11 @@ The project's settings let the factory's `gh` and git commands run without askin
 | Step | Who | Model | Leaves on GitHub |
 |---|---|---|---|
 | Request | You, or the session with you (`/factory new`) | | The issue, label `plan` |
-| Plan | `planner` (`.claude/agents/planner.md`): reads only | Fable 5.2 | A comment: sort (small, major, local-only, needs-owner), scope, files, tests to write first, results expected to move, questions, then its reasoning |
+| Plan | `planner` (`.claude/agents/planner.md`): reads only | Opus 5.5 | A comment: sort (small, major, local-only, needs-owner), scope, files, tests to write first, results expected to move, questions, then the options it considered and the grounds for its decision |
 | Approve | You, or the session if automatic | | The label `build` |
 | Build | `builder` (`.claude/agents/builder.md`): edits and runs only in its worktree | Sonnet 5.5 | Commits on `factory/issue-N` and the pull request, whose description is its report: the failing tests before the fix, what it built, the checks, the effect on results |
 | Gate | The pre-commit hook on each commit, then CI | | The check `gate` |
-| Review | `change-reviewer` (`.claude/agents/change-reviewer.md`, factory mode): reads only | Opus 5.5 | A comment starting APPROVE or CHANGES REQUESTED, with its findings and reasoning; the status `factory-review` |
+| Review | `change-reviewer` (`.claude/agents/change-reviewer.md`, factory mode): reads only | Opus 5.5 | A comment starting APPROVE or CHANGES REQUESTED, with its findings and their grounds; the status `factory-review` |
 | Merge | You, or the session if automatic | | A merge commit on `main`; the issue closes |
 
 The session itself, the orchestrator, writes no code. It moves the issue between the agents, makes the base and head engine runs the Reviewer compares, commits and pushes what the Builder leaves, and posts every comment.
@@ -40,9 +40,9 @@ The session itself, the orchestrator, writes no code. It moves the issue between
 ## What each comment holds
 
 ```
-### Planner · `claude-fable-5-2` · issue #12 · round 1
-<the agent's report, word for word: the plan or verdict, then What I read, What I weighed,
- Decision and why, Doubts>
+### Planner · `claude-opus-5-5` · issue #12 · round 1
+<the agent's report, word for word: the plan or verdict, then What I read, Options considered,
+ Decision and its grounds, Risks and open points>
 ▸ Action log: 31 tool calls (Read 20, Grep 6, Glob 5), from the agent's transcript
 <sub>Agent a1b2… · model read from its transcript · 4 min 10 s</sub>
 ```
@@ -53,7 +53,7 @@ The session itself, the orchestrator, writes no code. It moves the issue between
 - **The model** in the header is the one the transcript shows. If any message came from another model, or the transcript is another agent's, no comment is posted.
 - **The action log** lists the input of every tool call: each file read, each search and each command. It never includes what a call returned.
 - **Masking:** paths are shown relative to the worktree, and the home folder, secrets and the protected folders' names are masked. The comment is cut to GitHub's 65,536 characters, starting with the action log.
-- **Thinking:** Claude Code keeps no readable thinking in a transcript, so the reasoning on GitHub is what each agent writes in its "What I weighed" and "Decision and why" sections.
+- **Thinking:** the factory never asks for an agent's internal thinking and never reads it; Claude Code keeps none readable in a transcript. Each agent is asked for a plan or findings and the grounds for them, in its "Options considered", "Decision and its grounds" and "Risks and open points" sections. Wording that asked the Planner for "its reasoning" got it stopped by safeguards on issue #2 (12 December 2026), and `tests/controls/test_factory.py` keeps that wording out of the agent files.
 
 Every comment appears under your GitHub account. A hidden marker at its end, such as `<!-- factory:role=change-reviewer ... verdict=APPROVE -->`, lets the session resume from GitHub alone. Markers count only in comments you wrote, and the session refuses an issue someone else filed.
 
@@ -67,12 +67,12 @@ Every comment appears under your GitHub account. A hidden marker at its end, suc
 - **Before each commit** the session checks the changed files again (`trail.py paths`) and refuses one that touches a guardrail or a locked folder.
 - **The pre-commit hook** runs the full gate on each commit, so a commit exists only once the full suite and the control room's tests pass. CI runs the same gate again on Linux.
 - **Branch protection on `main`**, once set as the runbook says: a pull request, the check `gate` and the status `factory-review` are required, and this applies to admins too. No approving review is required, because GitHub does not let you approve your own pull request; `factory-review` stands in for it. It records the Reviewer's verdict as the session posted it. It stops accidental merges, not deliberate ones.
-- **Two models never meet on one role:** `tests/controls/test_factory.py` holds the three agent files to three different models, the ones `trail.py` checks.
+- **No model reviews code it wrote:** `tests/controls/test_factory.py` holds the three agent files to the models `trail.py` checks, and the Builder's to a model neither the Planner nor the Reviewer uses. The Planner and the Reviewer share Opus 5.5.
 
 ## Setup, once
 
 1. Install the [GitHub CLI](https://cli.github.com) and run `gh auth login` (GitHub.com, HTTPS, browser). Restart VS Code so that the session finds `gh`.
-2. Use Claude Code 2.1.290 or later: older versions do not know Fable 5.2 or Opus 5.5. The VS Code extension updates itself; a `claude` on the PATH may be older (`claude update`).
+2. Use Claude Code 2.1.290 or later: older versions do not know Opus 5.5. The VS Code extension updates itself; a `claude` on the PATH may be older (`claude update`).
 3. `/factory` creates its five labels the first time it runs: `plan`, `build`, `auto`, `needs-owner` and `needs-human`.
 4. Protect `main` and allow only merge commits. See [the runbook](../runbook.md#the-software-factory).
 
@@ -80,7 +80,7 @@ Every comment appears under your GitHub account. A hidden marker at its end, suc
 
 The two pages in this folder are the drafts the factory was built from: [the flow on GitHub Actions](draft-flow-github-actions.html) and [the request, the agents and the linter](draft-request-agents-linter.html). The build follows the second, one Claude Code session, with these differences:
 
-- The agents run on Claude models only, one per role (Fable 5.2, Sonnet 5.5, Opus 5.5), where the second draft left the models open and the first ran each step as its own GitHub Actions job.
+- The agents run on Claude models only (the Planner and the Reviewer on Opus 5.5, the Builder on Sonnet 5.5), where the second draft left the models open and the first ran each step as its own GitHub Actions job.
 - The branch is `factory/issue-N`, and approval is a label on GitHub, as in the first draft, instead of a word typed into the session.
 - The Builder does not commit: the session commits what it leaves, so that the pre-commit hook's full gate, about seven minutes, can run in the background. The red-test evidence is in the Builder's report rather than in a commit of its own, because the hook refuses a commit whose tests fail.
 - The Reviewer does not rerun the full gate. It reads the gate the commit passed, and compares runs the session made at the base and at the head.
