@@ -62,7 +62,7 @@ The Reviewer's summary is what you read first, so it is short:
 
 Yellow title background implemented in both colour schemes.
 
-✅ 1037 tests passed, and 255 in the control room
+➖ The gate skipped the test suites: a small change
 ✅ Visual check passed: light, dark and mobile
 ✅ No engine code changed
 ✅ No numerical impact
@@ -75,9 +75,9 @@ Yellow title background implemented in both colour schemes.
 ▸ What changed, as git counts it
 ```
 
-- **The head:** the verdict, the risk the Reviewer judged, and what happens next: ready for you to merge, high risk (you review and merge), it changes the factory's or the gate's own rules (you merge), sent back to the Builder, stopped and why, or automatically merged. With approvals automatic, the summary waits until the merge is done or stopped, so that its head says which.
+- **The head:** the verdict, the risk the Reviewer judged, and what happens next: ready for you to merge, high risk (you review and merge), it touches a guardrail or the gate's own rules (you merge), sent back to the Builder, stopped and why, or automatically merged. With approvals automatic, the summary waits until the merge is done or stopped, so that its head says which.
 - **The sentence** is the Reviewer's `In one line:`.
-- **The checks:** the tests passed, counted from the gate's log (or that the gate skipped them for a small change); the visual check, for a page only; whether any file in `src/stress/` or `foundation/` changed; whether results moved; whether it did all that was asked. ✅ is fine, ⚠️ is for you to look at, ❌ is a failure, ❔ means not given.
+- **The checks:** the tests passed, counted from pytest's own summary lines in the gate's log (a change outside the small-change list shows "✅ 1062 tests passed, and 255 in the control room"), or that the gate skipped them for a small change, as here; the visual check, for a page only; whether any file in `src/stress/` or `foundation/` changed; whether results moved; whether it did all that was asked. ✅ is fine, ➖ was skipped by rule, ⚠️ is for you to look at, ❌ is a failure, ❔ means not given.
 - **The size and time:** files and rows as git counts them, and the time from the factory's first comment on the issue.
 - **The links:** the Planner's comment, the pull request (whose description is the Builder's report), the Reviewer's comment and the evidence comment: the gate the head passed, in the hook's words, and the visual check's table for a page.
 - **Folded:** the Reviewer's Summary and Against the request sections, word for word, and git's table of files.

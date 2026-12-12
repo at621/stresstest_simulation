@@ -1018,8 +1018,8 @@ def test_the_reviewer_gives_the_owner_one_line(trail):
 
 def test_the_tests_the_gate_ran_are_counted_from_its_log(trail):
     assert trail.gate_line(GATE) == "✅ 1037 tests passed, and 255 in the control room"
-    assert trail.gate_line("1037 passed\n") == "✅ 1037 tests passed"
-    assert trail.gate_line("3 failed, 1034 passed\n").startswith("❌")
+    assert trail.gate_line("1037 passed in 300.00s\n") == "✅ 1037 tests passed"
+    assert trail.gate_line("3 failed, 1034 passed in 300.00s\n").startswith("❌")
     assert trail.gate_line(SMALL_GATE) == "➖ The gate skipped the test suites: a small change"
     assert trail.gate_line("") == "❔ The gate's log was not read"
     assert trail.gate_line("CI gate: success") == "❔ No test count in the gate's log"
@@ -1173,3 +1173,57 @@ def test_the_factory_reads_renames_as_git_names_both_files_and_stops_on_any_fail
     assert skill.count("--no-renames") >= 4
     review = skill.split("\n## review\n", 1)[1].split("\n## ", 1)[0]
     assert "On any exit but 0" in review
+
+
+# --- the first review of pull request #11 -------------------------------------------------------------
+
+HOOK_LOG = """Commit 53f916e passed the pre-commit gate on this machine: earlier, on ba2f184, 1058 passed.
+1062 passed, 7 warnings in 314.06s (0:05:14)
+============================== warnings summary ===============================
+  self._warn_or_fail_if_strict(f"Unknown config option: {key}\\n")
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+255 passed, 7 warnings in 143.24s (0:02:23)
+"""
+CI_LOG = ("gate\tRun uv run --no-sync python tests/ci_gate.py\t2026-12-12T22:50:01.1Z 1062 passed, 3 skipped, "
+          "7 warnings in 201.12s (0:03:21)\n"
+          "gate\tRun uv run --no-sync python tests/ci_gate.py\t2026-12-12T22:51:30.2Z 255 passed in 88.01s\n")
+
+
+def test_the_test_count_comes_from_pytests_own_summary_lines(trail):
+    """Prose that names a count, such as an earlier commit's, is not a summary line (first review of #11)."""
+    assert trail.gate_line(HOOK_LOG) == "✅ 1062 tests passed, and 255 in the control room"
+    assert trail.gate_line(CI_LOG) == "✅ 1062 tests passed, and 255 in the control room"
+    assert trail.gate_line("the gate passed: full suite 1058 passed") == "❔ No test count in the gate's log"
+    assert trail.gate_line("2 failed, 1060 passed, 7 warnings in 300.00s\n").startswith("❌ 2 tests failed")
+
+
+def test_a_heading_inside_a_code_block_is_not_a_section(trail):
+    report = "OUTCOME: ready\n\n## What I built\n```\n## not a heading\n```\nr3\n\n## Effect on results\nnone\n"
+    folded = trail.fold(report, "builder")
+    assert "<details><summary>What I built</summary>\n\n```\n## not a heading\n```\nr3\n\n</details>" in folded
+    assert folded.count("<details>") == 1
+
+
+def test_a_guardrail_change_is_named_as_such(trail):
+    assert "guardrail" in trail.STATES["rules"]
+    assert trail.state_for(REVIEW, trail.diff_size("1\t1\tinputs/abc/x.parquet\n"), True) == "rules"
+
+
+def test_only_an_approved_summary_is_restated_as_merged(trail, tmp_path):
+    projects = write_transcript(tmp_path, "s4", "change-reviewer",
+                                reviewer_records(REVIEW.replace("APPROVE", "CHANGES REQUESTED", 1)))
+    body = trail.summary(trail.read_transcript(trail.find_transcript("s4", projects)), issue=12, pr=7, round=1,
+                         sha="h1", link="x", changed=trail.diff_size(NUMSTAT))
+    with pytest.raises(ValueError, match="APPROVED"):
+        trail.restate(body, "merged")
+    assert trail.restate(body, "stopped").startswith("### CHANGES REQUESTED · Low risk · Stopped: see the notes on "
+                                                     "the pull request\n")
+
+
+def test_the_gate_keeps_pytests_summary_lines_and_a_merge_cut_short_still_gets_its_summary():
+    skill = (ROOT / ".claude" / "skills" / "factory" / "SKILL.md").read_text(encoding="utf-8")
+    assert "last 20 lines" not in skill
+    assert "gh run view <id> --log" in skill
+    review = skill.split("\n## review\n", 1)[1].split("\n## ", 1)[0]
+    assert "\n4. The **evidence**" in review, "the evidence is a step of its own, for every change"
+    assert "The step `done`" in skill

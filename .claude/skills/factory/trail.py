@@ -77,7 +77,7 @@ VISUAL = ("passed", "failed", "not needed")
 STATES = {
     "ready": "Ready for you to merge",
     "owner": "High risk: you review and merge",
-    "rules": "It changes the factory's or the gate's own rules: you review and merge",
+    "rules": "It touches a guardrail or the gate's own rules: you review and merge",
     "merging": "Merging automatically once CI's gate is green",
     "merged": "Automatically merged",
     "fix": "Sent back to the Builder",
@@ -116,6 +116,10 @@ ROOM_PAGE = re.compile(r"^control_room/(?!test_[^/]*\.py$|README\.md$)[^/]+$")
 DOCS_PAGE = re.compile(r"^docs/(?!spec/).+\.html?$", re.IGNORECASE)
 # The engine and the one-off steps: a change here can move a result.
 ENGINE = re.compile(r"^(?:src/stress|foundation)/")
+# A line pytest prints at the end of a run: "1062 passed, 7 warnings in 314.06s (0:05:14)".
+TEST_RUN = re.compile(r"\b\d+ (?:passed|failed)\b.*\bin [\d.]+s\b")
+UNSTATED = "see the notes on the pull request"
+HEADING = re.compile(r"##[ \t]+(.+?)[ \t]*$", re.MULTILINE)
 
 
 class WrongModel(Exception):
@@ -473,11 +477,24 @@ def comment(role: str, transcript: Transcript, *, issue: int | str, round: int |
     return body
 
 
+def headings(report: str) -> list[re.Match]:
+    """The report's `## ` headings, leaving out lines inside a fenced code block."""
+    found, fenced = [], False
+    for line in re.finditer(r"^.*$", report, re.MULTILINE):
+        if line.group(0).lstrip().startswith("```"):
+            fenced = not fenced
+        elif not fenced:
+            heading = re.match(r"##[ \t]+(.+?)[ \t]*$", line.group(0))
+            if heading:
+                found.append(HEADING.match(report, line.start()))
+    return found
+
+
 def fold(report: str, role: str) -> str:
     """The report word for word, its lines before the first `## ` heading shown, and each section after
     shown as written when the owner acts on it (OPEN_SECTIONS), folded behind a collapsed section named
-    by its heading otherwise."""
-    found = list(re.finditer(r"^##[ \t]+(.+?)[ \t]*$", report, re.MULTILINE))
+    by its heading otherwise. A heading inside a fenced code block is not a section."""
+    found = headings(report)
     if not found:
         return report
     parts = [report[:found[0].start()].rstrip()]
@@ -494,13 +511,15 @@ def fold(report: str, role: str) -> str:
 
 def gate_line(gate: str) -> str:
     """What the gate's log says of the tests: how many passed in the full suite and in the control room,
-    or that it skipped them for a small change."""
+    or that it skipped them for a small change. Only pytest's own summary lines count, the last two of
+    them, in the order the gate runs the suites: a count in prose, such as an earlier commit's, does not."""
     if not gate.strip():
         return "❔ The gate's log was not read"
     if "small change, full test suite skipped" in gate:
         return "➖ The gate skipped the test suites: a small change"
-    failed = [int(count) for count in re.findall(r"\b(\d+) failed\b", gate)]
-    passed = [int(count) for count in re.findall(r"\b(\d+) passed\b", gate)]
+    runs = [line for line in gate.splitlines() if TEST_RUN.search(line)][-2:]
+    failed = [int(count) for line in runs for count in re.findall(r"\b(\d+) failed\b", line)]
+    passed = [int(found.group(1)) for line in runs for found in [re.search(r"\b(\d+) passed\b", line)] if found]
     if any(failed):
         return f"❌ {plural(sum(failed), 'test')} failed"
     if not passed:
@@ -548,16 +567,19 @@ def state_for(report: str, changed: list[Changed], auto: bool) -> str:
 def heading(report: str, state: str, reason: str = "") -> str:
     found = VERDICT_WORDS.get(verdict(report), "NO VERDICT")
     judged = f"{risk(report).capitalize()} risk" if risk(report) else "No risk given"
-    return f"### {found} · {judged} · " + STATES[state].format(reason=reason or "see the notes on the pull request")
+    return f"### {found} · {judged} · " + STATES[state].format(reason=reason or UNSTATED)
 
 
 def restate(body: str, state: str, reason: str = "") -> str:
-    """A summary with what happened next in its head: merged, or stopped and why. The rest is unchanged."""
+    """A summary with what happened next in its head: merged, or stopped and why. The rest is unchanged.
+    Only an APPROVED summary can be merged."""
     first, _, rest = body.partition("\n")
     parts = first.split(" · ")
     if not first.startswith("### ") or len(parts) < 3 or parts[0][4:] not in VERDICT_WORDS.values():
         raise ValueError("not a Reviewer's summary")
-    return " · ".join(parts[:2]) + " · " + STATES[state].format(reason=reason or "see the notes") + "\n" + rest
+    if state == "merged" and parts[0][4:] != VERDICT_WORDS["APPROVE"]:
+        raise ValueError(f"only an APPROVED summary is restated as merged, not {parts[0][4:]}")
+    return " · ".join(parts[:2]) + " · " + STATES[state].format(reason=reason or UNSTATED) + "\n" + rest
 
 
 def started(issue_json: dict | None) -> datetime | None:
