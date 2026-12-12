@@ -255,8 +255,10 @@ def action_rows(calls: list[tuple[str, dict]], root: str | None = None) -> list[
 # --- reports ---------------------------------------------------------------------------------------
 
 def field(report: str, name: str) -> str:
-    """The value of a 'NAME: value' line, such as SORT, OUTCOME or COMMIT."""
-    found = re.search(rf"^\s*\**{re.escape(name)}\**\s*:\s*(.+?)\s*$", report, re.MULTILINE | re.IGNORECASE)
+    """The value of a 'NAME: value' line, such as SORT, OUTCOME or COMMIT. The name may be a list item,
+    and in bold or backticks, with the colon inside or outside them."""
+    found = re.search(rf"^\s*(?:[-*]\s+)?[*`]*{re.escape(name)}[*`]*\s*:[*`]*\s*(.+?)\s*$", report,
+                      re.MULTILINE | re.IGNORECASE)
     return found.group(1).strip("* ") if found else ""
 
 

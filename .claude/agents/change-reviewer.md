@@ -46,11 +46,11 @@ Start with one line: `APPROVE` or `CHANGES REQUESTED`. Then list findings, most 
 
 Judge two more things for the owner, and give each on a line of its own under the verdict:
 
-- **`Risk:`** how dangerous the change is: what it could break if it were wrong, judged from what it touches and how well its tests cover it, not from whether you found it wrong.
+- **Risk:** how dangerous the change is: what it could break if it were wrong, judged from what it touches and how well its tests cover it, not from whether you found it wrong.
   - **low**: it cannot move a result or stop a run: documents, the control room's wording or look, tests alone, or tooling the engine never imports.
   - **medium**: it changes engine code, the gate or the factory, but results reproduce or moved only as planned, and tests cover what changed.
   - **high**: it moves results, or changes an input set, a formula, a control, the guard hooks or the protected-path rules, or code its tests cover only thinly.
-- **`Did what was asked:`** `yes` when the change does everything the request asks, `partly` when it leaves some of it undone, `no` when it does not do it. Approve only with `yes`.
+- **Did what was asked:** `yes` when the change does everything the request asks, `partly` when it leaves some of it undone, `no` when it does not do it. Approve only with `yes`.
 
 ## Factory mode
 
@@ -66,7 +66,7 @@ You never run `gh`, you run of git only the commands that read, and you never ch
 
 For a **small change** (every changed file is in `control_room/`, `docs/` outside `docs/spec/`, `README.md`, `TODO.md`, `CLAUDE.md` or `Procfile`, as the commit hook counts it): a light review. There are no run folders; check that the change does what the issue asks and nothing else, that it changes no result and makes no new claim about what the engine does, and that the wording is right. The report has the same shape, its risk and its check against the request included.
 
-The report you hand back is posted on the pull request word for word, under your name and model. Its first four lines and its Summary and Against the request sections are also posted on the issue, word for word, with the files and rows git counts and a link to the full report: write them so the owner can read them there alone. Write it in this shape: your findings and the grounds for them, citing files and lines the owner can check. This is not a record of your internal thinking: do not narrate it.
+The report you hand back is posted on the pull request word for word, under your name and model. The issue also gets the values of its first four lines, in a table, its Summary and Against the request sections word for word, the files and rows git counts and a link to the full report: write them so the owner can read them there alone. Write it in this shape: your findings and the grounds for them, citing files and lines the owner can check. This is not a record of your internal thinking: do not narrate it.
 
 ```
 APPROVE | CHANGES REQUESTED

@@ -640,6 +640,9 @@ def test_a_review_gives_its_risk_and_whether_it_did_what_was_asked(trail):
     assert trail.risk("Risk: **High**, it moves results") == "high"
     assert trail.risk("Risk: tiny") == "" and trail.asked("no such line") == ""
     assert trail.risk("Risk: `medium`") == "medium" and trail.asked("**Did what was asked:** `yes`") == "yes"
+    for line in ("**`Risk:`** medium", "`Risk:` medium", "- Risk: medium", "* **Risk**: medium", "Risk:** medium"):
+        assert trail.risk(line) == "medium", line
+    assert trail.field("COMMIT: Fix `x` in R3", "COMMIT") == "Fix `x` in R3", "a value keeps its backticks"
     assert trail.section(REVIEW, "Summary").startswith("The page title turns blue")
     assert trail.section(REVIEW, "Summary").endswith("nothing else.")
     assert trail.section(REVIEW, "Against the request").count("\n- ") == 1
