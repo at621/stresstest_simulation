@@ -149,7 +149,7 @@ stress-engine/
 ```
 uv sync
 git config core.hooksPath tests/githooks   # once per clone: the pre-commit gate
-uv run pytest                         # all tests; -m at for the acceptance cases
+uv run pytest -n auto                 # all tests, on every core; -m at for the acceptance cases
 uv run lint-imports --cache-dir tests/.import_linter_cache
 uv run ruff check
 ```
