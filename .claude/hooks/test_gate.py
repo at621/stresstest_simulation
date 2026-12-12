@@ -13,7 +13,7 @@ import sys
 
 WATCHED = ("src", "foundation", "tests", "pyproject.toml")
 CHECKS = (
-    ("tests", ["uv", "run", "pytest", "-q", "-x", "-p", "no:cacheprovider"]),
+    ("tests", ["uv", "run", "pytest", "-q", "-x", "-n", "auto", "-p", "no:cacheprovider"]),
     ("import rules", ["uv", "run", "lint-imports", "--cache-dir", "tests/.import_linter_cache"]),
     ("lint", ["uv", "run", "ruff", "check"]),
 )

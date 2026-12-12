@@ -82,7 +82,7 @@ The two pages in this folder are the drafts the factory was built from: [the flo
 
 - The agents run on Claude models only (the Planner and the Reviewer on Opus 5.5, the Builder on Sonnet 5.5), where the second draft left the models open and the first ran each step as its own GitHub Actions job.
 - The branch is `factory/issue-N`, and approval is a label on GitHub, as in the first draft, instead of a word typed into the session.
-- The Builder does not commit: the session commits what it leaves, so that the pre-commit hook's full gate, about 15 minutes, can run in the background. The red-test evidence is in the Builder's report rather than in a commit of its own, because the hook refuses a commit whose tests fail.
+- The Builder does not commit: the session commits what it leaves, so that the pre-commit hook's full gate, about seven minutes, can run in the background. The red-test evidence is in the Builder's report rather than in a commit of its own, because the hook refuses a commit whose tests fail.
 - The Reviewer does not rerun the full gate. It reads the gate the commit passed, and compares runs the session made at the base and at the head.
 - No CI job refuses a pull request that touches `.claude/`, `.github/` or `CLAUDE.md`. The guard hook stops the Builder editing them, the session refuses to commit them, and an automatic merge never takes them, nor a change to the gate's own rules.
 - `ruff format --check` is still not in the gate, as the second draft notes.

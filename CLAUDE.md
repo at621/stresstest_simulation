@@ -58,7 +58,7 @@ The design leads. If another document disagrees with it, follow the design and t
 
 After `uv sync`:
 
-- `uv run pytest`: all tests; add `-m at` for acceptance cases only
+- `uv run pytest -n auto`: all tests, one worker per core, as every gate runs them; add `-m at` for acceptance cases only. Without `-n auto` they run one at a time, about three times slower
 - `uv run lint-imports --cache-dir tests/.import_linter_cache`: import rules; the option keeps its cache out of the root
 - `uv run ruff check`: lint
 - `uv run stress run --inputs inputs/<hash> --scenarios baseline,adverse --variant core`: a full run (current input set `5a296ffe0e198705`); `stress report`, `stress rerun` and `stress compare` read sealed runs

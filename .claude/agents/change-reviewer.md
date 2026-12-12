@@ -34,10 +34,10 @@ The caller gives you what the change is meant to do, the files changed, and the 
 Run and report the outcome of each:
 
 ```
-uv run pytest -q
+uv run pytest -q -n auto
 uv run lint-imports --cache-dir tests/.import_linter_cache
 uv run ruff check
-uv run pytest control_room -q
+uv run pytest control_room -q -n auto
 ```
 
 ## Report

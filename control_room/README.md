@@ -106,7 +106,7 @@ The steps and limits are in [Hosting on Heroku](../docs/runbook.md#hosting-on-he
 | `test_guide.py`, `test_preflight.py`, `test_server.py`, `test_small_set.py` | Their tests. |
 
 ```
-uv run pytest control_room
+uv run pytest control_room -n auto
 ```
 
-The tests sit here, not under `tests/`. The room proves no requirement, and a marked test under `tests/` would enter the generated traceability matrix. `uv run pytest` alone therefore does not run them. The gates run them as a suite of their own, after the engine's tests: `tests/ci_gate.py`, which CI runs, the pre-commit hook for a commit that is not a small change, and the gate of `/improve` and of `change-reviewer`. A change to the room alone is a small change, which the pre-commit hook does not test, so run them before committing it. One test makes a real run with a derived scenario and reproduces it; others package and sign off copies of the committed set in temporary folders. The suite takes about four minutes.
+The tests sit here, not under `tests/`. The room proves no requirement, and a marked test under `tests/` would enter the generated traceability matrix. `uv run pytest` alone therefore does not run them. The gates run them as a suite of their own, after the engine's tests: `tests/ci_gate.py`, which CI runs, the pre-commit hook for a commit that is not a small change, and the gate of `/improve` and of `change-reviewer`. A change to the room alone is a small change, which the pre-commit hook does not test, so run them before committing it. One test makes a real run with a derived scenario and reproduces it; others package and sign off copies of the committed set in temporary folders. The suite takes about two minutes on every core (`-n auto`), about three and a half on one.

@@ -44,10 +44,10 @@ Never touch the protected folders listed in the root `CLAUDE.md`. `docs/spec/`, 
 Run all four and fix every failure:
 
 ```
-uv run pytest
+uv run pytest -n auto
 uv run lint-imports --cache-dir tests/.import_linter_cache
 uv run ruff check
-uv run pytest control_room
+uv run pytest control_room -n auto
 ```
 
 Then run the engine again and compare it with the baseline run:

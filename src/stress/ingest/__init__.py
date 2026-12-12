@@ -52,6 +52,14 @@ from stress.models import resolve
 STEP = "R2"
 LOG = logging.getLogger("stress.R2")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+# PyYAML's C reader gives the same documents as its Python reader, several times faster; the
+# scenarios file alone takes about 0.3 s with the Python reader. Fall back where it is missing.
+YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+def load_yaml(stream):
+    """Parse a YAML document with the safe loader, the C one where PyYAML has it."""
+    return yaml.load(stream, Loader=YAML_LOADER)
 
 
 def _hash(path) -> str:
@@ -193,7 +201,7 @@ def _read_yaml(ctx: RunContext, spec: DatasetSpec) -> dict:
     path = ctx.input_dir / spec.filename
     try:
         with path.open(encoding="utf-8") as fh:
-            doc = yaml.safe_load(fh)
+            doc = load_yaml(fh)
     except (OSError, yaml.YAMLError) as exc:
         raise BlockingError(STEP, Block.UNREADABLE_FILE, f"{spec.filename}: {exc}") from exc
     if not isinstance(doc, dict):
@@ -459,7 +467,7 @@ def read_analysis(ctx: RunContext) -> dict:
         if raw is None:
             raw = path.read_bytes()
         (ctx.data_dir / "analysis.yaml").write_bytes(raw)
-        doc = yaml.safe_load(raw)
+        doc = load_yaml(raw)
         allowed = {"schema_version", "input_set_hash", "status", "source", "version", "benchmarks", "recoveries",
                    "capital", "climate", "template_mapping", "challenge", "npe_backstop",
                    "plausibility"}
