@@ -110,14 +110,15 @@ The same as build, with the next round and the Reviewer's last report in `$C/rev
 
 ## review
 
-1. `head` = `cd $W && git rev-parse HEAD`; `base` = `$C/base.txt`. Changed files: `cd $W && git diff --name-only <base>...HEAD`; `$T paths` tells whether the change is small.
+1. `head` = `cd $W && git rev-parse HEAD`; `base` = `$C/base.txt`. Changed files: `cd $W && git diff --name-only <base>...HEAD`; `$T paths` tells whether the change is small. Their size: `cd $W && git diff --numstat <base>...HEAD > $C/numstat.txt`.
 2. Unless it is small, make the **head run**.
 3. Call the `change-reviewer` agent with exactly:
    > Factory mode. Pull request #<pr> for issue #N. Worktree: `<W>`. Context folder: `<C>`. Base commit: `<base>`. Base run: `runs/<base run>`. Head run: `runs/<head run>`.
 
    (For a small change: "Small change: no runs." in place of the two runs.)
-4. `$T comment --role change-reviewer --agent-id <agent id> --issue N --round <reviews so far + 1> --sha <head> --root $W --out $C/review-R.md`, and `$T report ... --out $C/review.md`. `gh pr comment <pr> --body-file $C/review-R.md` prints the comment's link.
-5. The status that protection on `main` requires: `gh api -X POST repos/<owner>/<repo>/statuses/<head> -f state=<success if verdict is APPROVE, else failure> -f context=factory-review -f "description=Reviewer claude-opus-5-5: <verdict>" -f target_url=<the comment's link>`. A report with no verdict counts as failure: add `needs-human`, stop.
+4. `$T comment --role change-reviewer --agent-id <agent id> --issue N --round <reviews so far + 1> --sha <head> --numstat $C/numstat.txt --root $W --out $C/review-R.md`, and `$T report ... --out $C/review.md`. `gh pr comment <pr> --body-file $C/review-R.md` prints the comment's link.
+5. The status that protection on `main` requires: `gh api -X POST repos/<owner>/<repo>/statuses/<head> -f state=<success if the printed passes is true, else failure> -f context=factory-review -f "description=Reviewer claude-opus-5-5: <verdict>, risk <risk>" -f target_url=<the comment's link>`. `passes` is true only for APPROVE with a risk and `Did what was asked: yes`. A report with no verdict, no risk or no `Did what was asked` counts as failure: add `needs-human`, stop.
+6. The summary on the issue, so the owner reads there how dangerous the change was and whether it did what was asked: `$T summary --agent-id <same> --issue N --pr <pr> --round <same round> --sha <head> --link <the comment's link> --numstat $C/numstat.txt --root $W --out $C/summary-R.md`, then `gh issue comment N --body-file $C/summary-R.md`. On exit 4 the report lacks a part the summary quotes: post a note naming it, add `needs-human`, stop.
 
 ## ready
 
@@ -127,7 +128,7 @@ Once per head: if the pull request has no Orchestrator note whose marker carries
 
 Only with approvals automatic. Every check must hold; if one fails, post a note naming it, add `needs-human`, stop.
 
-1. The Reviewer's last report says `APPROVE` and `Results moved: none` or `as planned`.
+1. The Reviewer's last report says `APPROVE`, `Did what was asked: yes` and `Results moved: none` or `as planned`, and its summary is on the issue.
 2. `$T paths` on `cd $W && git diff --name-only origin/main...HEAD` gives no `guarded` and no `gate_rules` file: a change to `.claude/`, `.github/`, the git hooks, a `CLAUDE.md`, `docs/spec/` or an input set, or to the gate's own rules (`pyproject.toml`, `uv.lock`, `tests/ci_gate.py`, `tests/traceability.py`, `tests/conftest.py`, `tests/controls/`), is never merged automatically.
 3. `git fetch origin` and `cd $W && git merge-base --is-ancestor origin/main HEAD`: main has not moved since the review.
 4. CI's `gate` passed on the head: `gh run list --branch factory/issue-N --event pull_request --json databaseId,headSha,status,conclusion` until a run for the head appears, then `gh run watch <id> --exit-status --interval 60` **in the background**.
@@ -146,5 +147,5 @@ For a pull request the factory did not build, for example one from `/improve`: i
 2. `git fetch origin <headRefName>`, `git worktree add --detach $W origin/<headRefName>`, `cd $W && uv sync --frozen`.
 3. `$C/issue.md`: the pull request's title and body, and the issue it closes if it names one (`gh issue view`). `$C/plan.md`: "No factory plan: the pull request's description is its plan." `$C/builder.md`: the same description.
 4. `$C/gate.txt`: CI's `gate` on the head, waited for as in [merge](#merge) step 4. If it failed, post a note and stop: the author fixes first.
-5. Unless the change is small: `base` = `cd $W && git merge-base origin/<baseRefName> HEAD`. `cd $W && git checkout --detach <base>`, then a run with the hash that checkout names; `cd $W && git checkout --detach <head>`, then a run with the hash the head names. A pull request that builds a new input set names a new hash.
-6. Review as in [review](#review) steps 3 to 5, with `--issue` the pull request's number. Afterwards `git worktree remove $W`.
+5. `base` = `cd $W && git merge-base origin/<baseRefName> HEAD`, and `cd $W && git diff --numstat <base>...HEAD > $C/numstat.txt`. Unless the change is small: `cd $W && git checkout --detach <base>`, then a run with the hash that checkout names; `cd $W && git checkout --detach <head>`, then a run with the hash the head names. A pull request that builds a new input set names a new hash.
+6. Review as in [review](#review) steps 3 to 6, with `--issue` the pull request's number. The summary goes on the issue the pull request closes, if it names one (`gh issue comment <that issue> --body-file $C/summary-R.md`), and otherwise on the pull request itself (`gh pr comment N --body-file $C/summary-R.md`). Afterwards `git worktree remove $W`.

@@ -593,6 +593,133 @@ def test_a_closed_pull_request_is_built_again(trail):
     assert trail.next_step(issue(["build"], [plan_comment(trail)]), pr(state="CLOSED"), OWNER)[0] == "build"
 
 
+# --- the Reviewer's summary for the issue -----------------------------------------------------------
+
+REVIEW = """APPROVE
+Results moved: none
+Risk: low
+Did what was asked: yes
+
+## Summary
+The page title turns blue through the existing `--run` token. Low risk: it is one line of CSS in the
+control room, which the engine never reads. It does what issue #12 asks and nothing else.
+
+## Against the request
+- Done when, a room test checks the title's colour: met, `control_room/test_server.py:985`.
+- Out of scope, `h2` and `h3`: untouched, `control_room/index.html:83-85`.
+
+## Findings
+1. **advisory**: nobody opened the page in a browser.
+
+## What I read
+- the diff
+"""
+
+NUMSTAT = "1\t1\tcontrol_room/index.html\n10\t0\tcontrol_room/test_server.py\n-\t-\tdocs/factory/flow.png\n"
+
+
+def reviewer_records(report=REVIEW, model="claude-opus-5-5"):
+    return [record(model, [tool("Bash", command=f"cd {WORKTREE} && git diff abc...HEAD")]),
+            record(model, [handback(report)], stamp="2026-12-11T10:03:00.000Z")]
+
+
+def test_the_reviewer_is_asked_for_risk_and_whether_it_did_what_was_asked(trail):
+    """The owner reads on the issue how dangerous the change was and whether it did what was asked; the
+    agent file asks for both lines with the values the trail reads, and for the two sections it quotes."""
+    text = (AGENTS / "change-reviewer.md").read_text(encoding="utf-8")
+    assert f"Risk: {' | '.join(trail.RISKS)}" in text
+    assert f"Did what was asked: {' | '.join(trail.ASKED)}" in text
+    for heading in ("## Summary", "## Against the request"):
+        assert heading in text
+    for level in trail.RISKS:
+        assert f"- **{level}**:" in text, f"the agent file does not say when the risk is {level}"
+
+
+def test_a_review_gives_its_risk_and_whether_it_did_what_was_asked(trail):
+    assert trail.risk(REVIEW) == "low" and trail.asked(REVIEW) == "yes"
+    assert trail.risk("Risk: **High**, it moves results") == "high"
+    assert trail.risk("Risk: tiny") == "" and trail.asked("no such line") == ""
+    assert trail.section(REVIEW, "Summary").startswith("The page title turns blue")
+    assert trail.section(REVIEW, "Summary").endswith("nothing else.")
+    assert trail.section(REVIEW, "Against the request").count("\n- ") == 1
+    assert trail.section(REVIEW, "Options considered") == ""
+
+
+@pytest.mark.parametrize("report, passes", [
+    (REVIEW, True),
+    (REVIEW.replace("Did what was asked: yes", "Did what was asked: partly"), False),
+    (REVIEW.replace("Risk: low\n", ""), False),
+    (REVIEW.replace("APPROVE", "CHANGES REQUESTED", 1), False),
+], ids=["approved", "partly", "no-risk", "changes-requested"])
+def test_a_review_passes_only_when_approved_complete_and_it_did_what_was_asked(trail, report, passes):
+    assert trail.passes(report) is passes
+
+
+def test_the_size_of_a_change_is_counted_from_git(trail):
+    changed = trail.diff_size(NUMSTAT)
+    assert [item.path for item in changed] == ["control_room/index.html", "control_room/test_server.py",
+                                               "docs/factory/flow.png"]
+    assert changed[1].added == 10 and changed[1].removed == 0 and changed[2].added is None
+    table = trail.size_table(changed)
+    assert table.startswith("**3 files changed: 11 rows added, 1 row removed.**")
+    assert "| `control_room/test_server.py` | 10 | 0 |" in table
+    assert "| `docs/factory/flow.png` | binary | binary |" in table
+    assert trail.size_table([]) == "No file changed."
+
+
+def test_the_reviewers_comment_shows_what_changed(trail, tmp_path):
+    projects = write_transcript(tmp_path, "r2", "change-reviewer", reviewer_records())
+    body = trail.comment("change-reviewer", trail.read_transcript(trail.find_transcript("r2", projects)),
+                         issue=12, round=1, sha="abc1234def", root=WORKTREE, changed=trail.diff_size(NUMSTAT))
+    assert body.index(REVIEW.strip()) < body.index("#### What changed") < body.index("<details>")
+    assert "**3 files changed: 11 rows added, 1 row removed.**" in body
+
+
+def test_the_issue_gets_the_reviewers_summary_word_for_word(trail, tmp_path):
+    projects = write_transcript(tmp_path, "r3", "change-reviewer", reviewer_records())
+    link = "https://github.com/o/r/pull/7#issuecomment-1"
+    body = trail.summary(trail.read_transcript(trail.find_transcript("r3", projects)), issue=12, pr=7, round=1,
+                         sha="abc1234def", link=link, changed=trail.diff_size(NUMSTAT), root=WORKTREE)
+    assert body.startswith("### Reviewer's summary · `claude-opus-5-5` · issue #12 · pull request #7 · "
+                           "head abc1234")
+    for row in ("| Verdict | **APPROVE** |", "| Did what was asked | yes |", "| Risk | low |",
+                "| Results moved | none |"):
+        assert row in body
+    assert trail.section(REVIEW, "Summary") in body
+    assert trail.section(REVIEW, "Against the request") in body
+    assert "**3 files changed: 11 rows added, 1 row removed.**" in body
+    assert link in body
+    assert "nobody opened the page" not in body, "the findings stay on the pull request"
+    assert trail.markers(body) == [{"role": "review-summary", "issue": "12", "round": "1", "sha": "abc1234def",
+                                    "verdict": "APPROVE", "sort": ""}]
+
+
+def test_a_summary_is_refused_for_another_agent_or_an_incomplete_report(trail, tmp_path):
+    projects = write_transcript(tmp_path, "r4", "planner", reviewer_records())
+    with pytest.raises(trail.WrongModel, match="planner"):
+        trail.summary(trail.read_transcript(trail.find_transcript("r4", projects)), issue=12, pr=7, round=1,
+                      sha="h1", link="x", changed=[])
+    projects = write_transcript(tmp_path, "r5", "change-reviewer",
+                                reviewer_records(REVIEW.replace("## Against the request", "## Checks")))
+    with pytest.raises(trail.Incomplete, match="Against the request"):
+        trail.summary(trail.read_transcript(trail.find_transcript("r5", projects)), issue=12, pr=7, round=1,
+                      sha="h1", link="x", changed=[])
+
+
+def test_a_summary_on_the_issue_does_not_change_the_next_step(trail):
+    """The summary carries a marker of its own, so it is neither an answer to the plan nor a review."""
+    posted = ("owner-login", "summary\n" + trail.marker("review-summary", 12, 1, "h1", "APPROVE"))
+    assert trail.next_step(issue(["plan"], [plan_comment(trail), posted]), None, OWNER)[0] == "wait"
+    planned = issue(["build"], [plan_comment(trail), posted])
+    assert trail.next_step(planned, pr("h1"), OWNER)[0] == "review"
+
+
+def test_the_factory_posts_the_summary_on_the_issue():
+    text = (ROOT / ".claude" / "skills" / "factory" / "SKILL.md").read_text(encoding="utf-8")
+    assert "$T summary" in text and "git diff --numstat" in text
+    assert "gh issue comment N --body-file $C/summary-R.md" in text
+
+
 # --- the command line -------------------------------------------------------------------------------
 
 def test_the_command_line_writes_a_comment_and_reports_its_fields(trail, tmp_path):
@@ -670,3 +797,38 @@ def test_the_command_line_writes_no_issue_without_a_title(trail, tmp_path):
                             capture_output=True, text=True, encoding="utf-8", check=False)
     assert result.returncode == 4 and "title" in result.stderr
     assert not out.exists()
+
+
+def test_the_command_line_writes_the_summary_and_refuses_an_incomplete_report(trail, tmp_path):
+    numstat = tmp_path / "numstat.txt"
+    numstat.write_text(NUMSTAT, encoding="utf-8")
+    projects = write_transcript(tmp_path, "r6", "change-reviewer", reviewer_records())
+    out = tmp_path / "summary.md"
+    command = [sys.executable, "-I", str(TRAIL), "summary", "--agent-id", "r6", "--issue", "12", "--pr", "7",
+               "--round", "1", "--sha", "abc1234def", "--link", "https://github.com/o/r/pull/7#issuecomment-1",
+               "--numstat", str(numstat), "--root", WORKTREE, "--projects", str(projects), "--out", str(out)]
+    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=False)
+    assert result.returncode == 0, result.stderr
+    assert out.read_text(encoding="utf-8").startswith("### Reviewer's summary")
+
+    projects = write_transcript(tmp_path, "r7", "change-reviewer", reviewer_records(REVIEW.replace("Risk: low\n", "")))
+    out.unlink()
+    command[command.index("r6")] = "r7"
+    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=False)
+    assert result.returncode == 4 and "Risk" in result.stderr
+    assert not out.exists()
+
+
+def test_the_command_line_reports_the_reviews_risk_and_whether_it_passes(trail, tmp_path):
+    numstat = tmp_path / "numstat.txt"
+    numstat.write_text(NUMSTAT, encoding="utf-8")
+    projects = write_transcript(tmp_path, "r8", "change-reviewer", reviewer_records())
+    out = tmp_path / "review.md"
+    result = subprocess.run([sys.executable, "-I", str(TRAIL), "comment", "--role", "change-reviewer",
+                             "--agent-id", "r8", "--issue", "12", "--sha", "abc1234def", "--numstat", str(numstat),
+                             "--projects", str(projects), "--out", str(out)],
+                            capture_output=True, text=True, encoding="utf-8", check=False)
+    assert result.returncode == 0, result.stderr
+    printed = json.loads(result.stdout)
+    assert printed["risk"] == "low" and printed["asked"] == "yes" and printed["passes"] is True
+    assert "#### What changed" in out.read_text(encoding="utf-8")
