@@ -18,7 +18,10 @@ colour and background the browser computed and their WCAG contrast. `checks.json
 `checks.md` is the summary posted on the pull request. Contrast is measured, never judged here: the
 Reviewer opens every screenshot and decides.
 
-Exit 0 when every view was made, 5 when the check could not be made (no browser, the room did not start).
+A page the change removed is noted, not shown. The control room is shown as it opens, at its first step.
+
+Exit 0 when every view was made, 5 when the check could not be made (no browser, the room did not start,
+the browser failed on a page).
 """
 
 from __future__ import annotations
@@ -210,6 +213,15 @@ def target(root: Path, page: str) -> tuple[str, Path | None]:
     return ("file", path)
 
 
+def present(root: Path, pages: list[str]) -> tuple[list[str], list[str]]:
+    """The pages to show, and those the change removed: git lists a deleted file among the changed ones,
+    and there is nothing of it to show."""
+    shown, removed = [], []
+    for page in pages:
+        (shown if page == "control_room" or (Path(root) / page).exists() else removed).append(page)
+    return shown, removed
+
+
 def slug(page: str) -> str:
     return re.sub(r"[^\w-]+", "-", re.sub(r"\.html?$", "", page, flags=re.IGNORECASE)).strip("-")
 
@@ -299,12 +311,22 @@ def view(browser, url: str, name: str, folder: Path, out: Path) -> dict:
 
 
 def check(root: Path, out: Path, pages: list[str]) -> dict:
-    targets = [(page, *target(root, page)) for page in pages]
+    shown, removed = present(root, pages)
+    targets = [(page, *target(root, page)) for page in shown]
+    result = {"pages": [], "removed": removed}
+    if not targets:
+        return result
     try:
-        from playwright.sync_api import sync_playwright
+        from playwright.sync_api import Error, sync_playwright
     except ImportError as exc:
         raise Refused(f"Playwright is not installed; run this with `uv run --script` ({exc})") from exc
-    result = {"pages": []}
+    try:
+        return shoot(root, out, targets, result, sync_playwright)
+    except Error as exc:  # the browser failed on a page: a timeout, a navigation error
+        raise Refused(f"the browser failed: {str(exc).splitlines()[0]}") from exc
+
+
+def shoot(root: Path, out: Path, targets: list[tuple], result: dict, sync_playwright) -> dict:
     with sync_playwright() as playwright:
         browser = launch(playwright)
         result["browser"] = f"{browser.browser_type.name} {browser.version}"
@@ -341,10 +363,15 @@ def markdown(result: dict) -> str:
              + (f", in {result['browser']}" if result.get("browser") else "")
              + ". Contrast is WCAG's: AA asks 4.5:1 for text, 3:1 for large text. The Reviewer opens every "
                "screenshot before it judges the change.", ""]
+    for page in result.get("removed", []):
+        lines += [f"Not shown: `{cell(page)}` is not in the checkout; the change removed it.", ""]
     for found in result["pages"]:
         views = found["views"]
-        lines += [f"##### `{cell(found['page'])}`", "",
-                  "| View | Screen | Screenshot | Texts | Below AA | Lowest | Notes |", "|---|---|---|---:|---:|---:|---|"]
+        lines += [f"##### `{cell(found['page'])}`", ""]
+        if found["page"] == "control_room":
+            lines += [("The room is shown as it opens, at its first step; a change to a later step does not show "
+                       "in these screenshots."), ""]
+        lines += ["| View | Screen | Screenshot | Texts | Below AA | Lowest | Notes |", "|---|---|---|---:|---:|---:|---|"]
         for name, item in views.items():
             judged = item["judged"]
             notes = (["wider than the screen"] if item["overflow_x"] else []) + \

@@ -726,6 +726,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     projects = Path(args.projects) if getattr(args, "projects", None) else None
     if args.command == "comment":
+        if args.role == "change-reviewer" and not args.numstat:  # without it a page change would pass unseen
+            print("refused: the Reviewer's comment needs --numstat, to tell whether the change is to a page",
+                  file=sys.stderr)
+            return 4
         transcript = read_transcript(find_transcript(args.agent_id, projects, args.session))
         changed = diff_size(Path(args.numstat).read_text(encoding="utf-8")) if args.numstat else None
         pages = ui_pages([item.path for item in changed or []])

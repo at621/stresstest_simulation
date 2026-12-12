@@ -983,3 +983,24 @@ def test_the_factory_makes_the_visual_evidence_before_the_review():
     review = skill.split("\n## review\n", 1)[1].split("\n## ", 1)[0]
     assert review.index("visual.py") < review.index("Call the `change-reviewer` agent")
     assert "Visual evidence: `<C>/visual`" in review
+
+
+def test_the_reviewers_comment_needs_the_changed_files(trail, tmp_path):
+    """Without the numstat the trail cannot tell a page change, so it would pass one without its visual check
+    (first review of pull request #10)."""
+    projects = write_transcript(tmp_path, "v5", "change-reviewer", reviewer_records())
+    result = subprocess.run([sys.executable, "-I", str(TRAIL), "comment", "--role", "change-reviewer",
+                             "--agent-id", "v5", "--issue", "12", "--projects", str(projects),
+                             "--out", str(tmp_path / "r.md")], capture_output=True, text=True, encoding="utf-8",
+                            check=False)
+    assert result.returncode == 4 and "--numstat" in result.stderr
+    assert not (tmp_path / "r.md").exists()
+
+
+def test_the_factory_reads_renames_as_git_names_both_files_and_stops_on_any_failed_check():
+    skill = (ROOT / ".claude" / "skills" / "factory" / "SKILL.md").read_text(encoding="utf-8")
+    for command in ("git diff --name-only <base>...HEAD", "git diff --numstat <base>...HEAD"):
+        assert command not in skill, f"{command} without --no-renames"
+    assert skill.count("--no-renames") >= 4
+    review = skill.split("\n## review\n", 1)[1].split("\n## ", 1)[0]
+    assert "On any exit but 0" in review
