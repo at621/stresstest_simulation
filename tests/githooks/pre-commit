@@ -38,8 +38,8 @@ if [ -z "$spec$other" ]; then
     exit 0
 fi
 
-uv run pytest -q -x -p no:cacheprovider || exit 1
+uv run pytest -q -x -n auto -p no:cacheprovider || exit 1
 # The control room imports the engine, and only its tests read the example specifications under
 # docs/, so a change outside the small-change list can break it. Its tests sit outside tests/ and
 # run on their own.
-uv run pytest control_room -q -x -p no:cacheprovider || exit 1
+uv run pytest control_room -q -x -n auto -p no:cacheprovider || exit 1

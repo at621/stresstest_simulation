@@ -112,8 +112,9 @@ A scenario that every run should be able to choose goes in `foundation/scenarios
 
 ### Gates
 
-- **Test gate:** when Claude Code stops after changing code, `.claude/hooks/test_gate.py` runs pytest, lint-imports and ruff (about seven minutes), and blocks the stop until they pass. It does not run the control room's tests.
-- **Pre-commit:** enable once per clone with `git config core.hooksPath tests/githooks`. It runs the same checks, then the control room's tests (`uv run pytest control_room`, about four minutes more), and refuses protected paths and run folders. When every staged file is on the hook's small-change list, it skips both test suites, checks traceability instead and takes seconds. CI still runs everything.
+- **Test gate:** when Claude Code stops after changing code, `.claude/hooks/test_gate.py` runs pytest, lint-imports and ruff (about four minutes), and blocks the stop until they pass. It does not run the control room's tests.
+- **Pre-commit:** enable once per clone with `git config core.hooksPath tests/githooks`. It runs the same checks, then the control room's tests (`uv run pytest control_room`, about two minutes more), and refuses protected paths and run folders. When every staged file is on the hook's small-change list, it skips both test suites, checks traceability instead and takes seconds. CI still runs everything.
+- **On every core:** each gate runs both suites with `-n auto` (pytest-xdist), one worker per core. On a six-core machine that takes the full suite from about 12 minutes to about 4, and the control room's from about 3.5 to 2. Each worker builds its own session fixtures, so the shared full-book run is made once per worker that needs it. Add `-n 0` to run one test at a time, for example to step through a test in a debugger.
 - **Control room tests:** `uv run pytest` does not collect them, because they sit outside `tests/`. The pre-commit hook, `/improve`, `change-reviewer` and CI each run `uv run pytest control_room` as a step of its own. A change to the room alone is a small change: the pre-commit hook skips the tests and only CI would notice a failure, once its pull request is open. So run them yourself before committing it.
 - **CI** runs on every pull request and on every push to `main`, and cancels a pull request's earlier run when a new push arrives. A push to another branch runs nothing until the branch has a pull request.
 - **Traceability:** after changing a test marker, an ID named in code, an acceptance docstring, `docs/assumptions.md` or `docs/traceability/requirement-status.yaml`, run `uv run python -m tests.traceability` to regenerate [the matrix](traceability/traceability-matrix.md) and [the source register](source-register/source-register.md); a control test fails until they are current, and `--check` compares without writing.
@@ -146,7 +147,7 @@ snapshot, including the optional sidecar. It does not require the original input
 Hashes detect accidental alteration; manifests are not cryptographic attestations from an approver.
 
 For the complete local CI gate, run `uv run python tests/ci_gate.py`. It checks O1 drift,
-Ruff, import boundaries and all tests, and then runs the control room's tests. CI runs the same
+Ruff, import boundaries and all tests, and then runs the control room's tests, each suite on every core. CI runs the same
 entry point, on Linux. Numerical approval
 oracles remain open until supplied by the owner; passing automated checks does not close them.
 
@@ -194,7 +195,7 @@ A pull request that cannot get a review (the factory itself broken, for example)
 
 ## Control room
 
-`uv run python control_room/server.py` opens the page on this machine, on the small dataset. Add `--dataset large` for the full book, and see [its README](../control_room/README.md) for the page itself. Its tests are a suite of their own, `uv run pytest control_room`, which takes about four minutes. CI runs it on every pull request, and the pre-commit hook for every commit that is not a small change (see [Gates](#gates)); after a change to the room alone, run it yourself.
+`uv run python control_room/server.py` opens the page on this machine, on the small dataset. Add `--dataset large` for the full book, and see [its README](../control_room/README.md) for the page itself. Its tests are a suite of their own, `uv run pytest control_room -n auto`, which takes about two minutes. CI runs it on every pull request, and the pre-commit hook for every commit that is not a small change (see [Gates](#gates)); after a change to the room alone, run it yourself.
 
 ### Hosting on Heroku
 

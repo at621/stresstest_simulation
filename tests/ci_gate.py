@@ -12,7 +12,8 @@ def main() -> int:
     root = Path(__file__).resolve().parents[1]
     import_linter = Path(sys.executable).parent / ("lint-imports.exe" if os.name == "nt" else "lint-imports")
     temporary = root / "tests" / (".ci-" + uuid.uuid4().hex)
-    pytest = [sys.executable, "-m", "pytest", "-q", "--tb=short", "--basetemp", str(temporary)]
+    # -n auto: one test worker per core (pytest-xdist); each worker builds its own session fixtures.
+    pytest = [sys.executable, "-m", "pytest", "-q", "--tb=short", "-n", "auto", "--basetemp", str(temporary)]
     commands = [
         [sys.executable, "-m", "foundation.transcribe", "--check"],
         [sys.executable, "-m", "ruff", "check"],
