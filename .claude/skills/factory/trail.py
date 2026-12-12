@@ -9,6 +9,12 @@ Used by the /factory skill (SKILL.md beside this file). Standard library only; r
   or the transcript is another agent's or names no agent. A collapsed action log lists
   every tool call's input, never its result. Protected folder names, secrets and the home folder are
   masked, and the comment is cut to GitHub's limit, the action log first.
+  With `--numstat`, the Reviewer's comment also shows the files and rows the change adds and removes,
+  counted by git.
+- `summary`: the Reviewer's summary for the issue: its verdict, risk, whether the change did what was
+  asked and whether results moved, its Summary and Against the request sections word for word, the
+  files and rows git counts, and a link to the full review. Refused (exit 4) when the report lacks any of
+  them.
 - `report`: the agent's report alone, for the next agent to read.
 - `note`: a short comment from the orchestrator itself.
 - `issue`: the issue as text for the agents, and its form fields as JSON.
@@ -53,6 +59,10 @@ FORM = Path(__file__).resolve().parents[3] / ".github" / "ISSUE_TEMPLATE" / "cha
 GITHUB_LIMIT = 65_536
 MAX_CHANGE_ROUNDS = 2  # send-backs after the first review; the third CHANGES REQUESTED stops the run
 FORM_FIELDS = ("What", "Why", "Kind", "Results", "IDs", "Done when", "Out of scope", "Approvals")
+# The Reviewer's two lines for the owner, in .claude/agents/change-reviewer.md: how dangerous the change
+# is, and whether it does what the issue asked.
+RISKS = ("low", "medium", "high")
+ASKED = ("yes", "partly", "no")
 STOP_SORTS = {"needs-owner", "local-only"}
 STOP_LABELS = ("needs-owner", "needs-human")
 
@@ -79,6 +89,17 @@ SMALL = re.compile(r"^(?:control_room/|docs/(?!spec/)|README\.md$|TODO\.md$|CLAU
 
 class WrongModel(Exception):
     """The transcript is not the role's agent on the role's model."""
+
+
+class Incomplete(Exception):
+    """The Reviewer's report lacks a line or section the issue's summary quotes."""
+
+
+class Changed(NamedTuple):
+    """One file of a change, as `git diff --numstat` counts it; a binary file has no row counts."""
+    path: str
+    added: int | None
+    removed: int | None
 
 
 @dataclass
@@ -234,8 +255,10 @@ def action_rows(calls: list[tuple[str, dict]], root: str | None = None) -> list[
 # --- reports ---------------------------------------------------------------------------------------
 
 def field(report: str, name: str) -> str:
-    """The value of a 'NAME: value' line, such as SORT, OUTCOME or COMMIT."""
-    found = re.search(rf"^\s*\**{re.escape(name)}\**\s*:\s*(.+?)\s*$", report, re.MULTILINE | re.IGNORECASE)
+    """The value of a 'NAME: value' line, such as SORT, OUTCOME or COMMIT. The name may be a list item,
+    and in bold or backticks, with the colon inside or outside them."""
+    found = re.search(rf"^\s*(?:[-*]\s+)?[*`]*{re.escape(name)}[*`]*\s*:[*`]*\s*(.+?)\s*$", report,
+                      re.MULTILINE | re.IGNORECASE)
     return found.group(1).strip("* ") if found else ""
 
 
@@ -250,6 +273,77 @@ def verdict(report: str) -> str:
 
 def results_moved(report: str) -> str:
     return field(report, "Results moved").lower()
+
+
+def choice(report: str, name: str, allowed: tuple[str, ...]) -> str:
+    """The first word of a 'NAME: value' line, if it is one of the allowed values; otherwise ""."""
+    words = field(report, name).lower().split()
+    word = words[0].strip(".,;:*`") if words else ""
+    return word if word in allowed else ""
+
+
+def risk(report: str) -> str:
+    """How dangerous the Reviewer judges the change: low, medium or high."""
+    return choice(report, "Risk", RISKS)
+
+
+def asked(report: str) -> str:
+    """Whether the change does what the issue asked, as the Reviewer judges it: yes, partly or no."""
+    return choice(report, "Did what was asked", ASKED)
+
+
+def section(report: str, heading: str) -> str:
+    """The text under a report's `## heading`, up to the next `##` heading."""
+    found = re.search(rf"^##[ \t]+{re.escape(heading)}[ \t]*$(.*?)(?=^##[ \t]|\Z)", report,
+                      re.MULTILINE | re.DOTALL)
+    return found.group(1).strip() if found else ""
+
+
+def lacks(report: str) -> list[str]:
+    """What a Reviewer's report lacks of the parts the issue's summary quotes."""
+    parts = {"the verdict line": verdict(report), "the Risk line": risk(report),
+             "the Did what was asked line": asked(report), "## Summary": section(report, "Summary"),
+             "## Against the request": section(report, "Against the request")}
+    return [name for name, value in parts.items() if not value]
+
+
+def passes(report: str) -> bool:
+    """A review the status `factory-review` may mark success: it approves, judges the risk, finds that the
+    change does what was asked, and has every part the issue's summary quotes."""
+    return verdict(report) == "APPROVE" and asked(report) == "yes" and not lacks(report)
+
+
+def diff_size(numstat: str) -> list[Changed]:
+    """The files of a change and their rows added and removed, from `git diff --numstat` output."""
+    changed = []
+    for line in numstat.splitlines():
+        parts = line.split("\t", 2)
+        if len(parts) < 3 or not parts[2].strip():
+            continue
+        binary = parts[0] == "-" or parts[1] == "-"
+        changed.append(Changed(parts[2].strip(), None if binary else int(parts[0]),
+                               None if binary else int(parts[1])))
+    return changed
+
+
+def plural(count: int, word: str) -> str:
+    return f"{count} {word}" + ("" if count == 1 else "s")
+
+
+def size_table(changed: list[Changed], root: str | None = None, most: int = 200) -> str:
+    """The change's size for the owner: a line of totals, then one row per file, the first `most` of them."""
+    if not changed:
+        return "No file changed."
+    added = sum(item.added or 0 for item in changed)
+    removed = sum(item.removed or 0 for item in changed)
+    rows = []
+    for item in changed[:most]:
+        path = mask(item.path, root).replace("`", "'").replace("|", "\\|")
+        counts = ("binary", "binary") if item.added is None else (item.added, item.removed)
+        rows.append(f"| `{path}` | {counts[0]} | {counts[1]} |")
+    return (f"**{plural(len(changed), 'file')} changed: {plural(added, 'row')} added, "
+            f"{plural(removed, 'row')} removed.**\n\n| File | Rows added | Rows removed |\n|---|---:|---:|\n"
+            + "\n".join(rows) + (f"\n\n{len(changed) - most} more files not listed." if len(changed) > most else ""))
 
 
 def marker(role: str, issue: int | str, round: int | str, sha: str = "", verdict: str = "",
@@ -272,10 +366,9 @@ def duration(seconds: int) -> str:
     return f"{minutes} min {seconds} s" if minutes else f"{seconds} s"
 
 
-def comment(role: str, transcript: Transcript, *, issue: int | str, round: int | str, sha: str = "",
-            root: str | None = None) -> str:
-    """The agent's comment for GitHub. Raises WrongModel unless the transcript is the role's agent on
-    the role's model."""
+def check_agent(role: str, transcript: Transcript) -> Role:
+    """The role, once the transcript is shown to be its agent on its model, with a report; otherwise
+    WrongModel."""
     expected = ROLES[role]
     if transcript.agent_type != role:
         raise WrongModel(f"transcript {transcript.agent_id} is the {transcript.agent_type or 'unknown'} agent, "
@@ -285,7 +378,15 @@ def comment(role: str, transcript: Transcript, *, issue: int | str, round: int |
         raise WrongModel(f"{role} must run on {expected.model}; transcript {transcript.agent_id} shows {shown}")
     if not transcript.report:
         raise WrongModel(f"transcript {transcript.agent_id} has no report")
+    return expected
 
+
+def comment(role: str, transcript: Transcript, *, issue: int | str, round: int | str, sha: str = "",
+            root: str | None = None, changed: list[Changed] | None = None) -> str:
+    """The agent's comment for GitHub. Raises WrongModel unless the transcript is the role's agent on
+    the role's model. Given the changed files, the Reviewer's comment shows the change's size after the
+    report."""
+    expected = check_agent(role, transcript)
     title = f"### {expected.title} · `{expected.model}` · issue #{issue} · round {round}"
     if sha:
         title += f" · head {sha[:7]}"
@@ -299,12 +400,14 @@ def comment(role: str, transcript: Transcript, *, issue: int | str, round: int |
     for name, _ in transcript.calls:
         counts[name] = counts.get(name, 0) + 1
     summary = ", ".join(f"{name} {count}" for name, count in sorted(counts.items(), key=lambda item: -item[1]))
+    size = (f"\n\n#### What changed, as git counts it\n\n{size_table(changed, root)}"
+            if role == "change-reviewer" and changed is not None else "")
 
     def build(shown: int) -> str:
         log = "\n".join(rows[:shown])
         more = f"\n\n{len(rows) - shown} more calls not shown: the comment would pass GitHub's limit." \
             if shown < len(rows) else ""
-        return (f"{title}\n\n{report}\n\n<details><summary>Action log: {len(rows)} tool calls ({summary}), "
+        return (f"{title}\n\n{report}{size}\n\n<details><summary>Action log: {len(rows)} tool calls ({summary}), "
                 f"from the agent's transcript</summary>\n\n| # | Tool | Input |\n|---|---|---|\n{log}{more}\n"
                 f"</details>{tail}")
 
@@ -317,6 +420,41 @@ def comment(role: str, transcript: Transcript, *, issue: int | str, round: int |
         keep = GITHUB_LIMIT - len(build(0)) + len(report) - 200
         report = report[:keep] + "\n\n[report cut to fit GitHub's limit]"
         body = build(0)
+    return body
+
+
+def summary(transcript: Transcript, *, issue: int | str, pr: int | str, round: int | str, sha: str, link: str,
+            changed: list[Changed], root: str | None = None) -> str:
+    """The Reviewer's summary for the issue, so the owner reads there how dangerous the change was and
+    whether it did what was asked. Every word but the headings and the counts is the Reviewer's own,
+    taken from its transcript; the findings stay on the pull request, behind the link. Raises WrongModel
+    as `comment` does, and Incomplete when the report lacks a line or section quoted here."""
+    expected = check_agent("change-reviewer", transcript)
+    report = mask(transcript.report, root)
+    missing = lacks(report)
+    if missing:
+        raise Incomplete(f"the report of transcript {transcript.agent_id} lacks " + ", ".join(missing))
+    found = verdict(report)
+    table = ("| | |\n|---|---|\n"
+             f"| Verdict | **{found}** |\n"
+             f"| Did what was asked | {asked(report)} |\n"
+             f"| Risk | {risk(report)} |\n"
+             f"| Results moved | {results_moved(report) or 'not given'} |")
+
+    def build(said: str, checked: str) -> str:
+        return (f"### Reviewer's summary · `{expected.model}` · issue #{issue} · pull request #{pr} · "
+                f"head {sha[:7]}\n\n{table}\n\n{said}\n\n#### Against the request\n\n{checked}\n\n"
+                f"#### What changed, as git counts it\n\n{size_table(changed, root)}\n\nThe full review, with "
+                f"its findings, grounds and action log: {link}\n\n<sub>Taken word for word from the report of "
+                f"agent <code>{transcript.agent_id}</code>; the files and rows are git's.</sub>\n\n"
+                f"{marker('review-summary', issue, round, sha, found)}\n")
+
+    said, checked = section(report, "Summary"), section(report, "Against the request")
+    body = build(said, checked)
+    if len(body) > GITHUB_LIMIT:  # the two sections share what the rest leaves
+        room = max(0, (GITHUB_LIMIT - len(build("", "")) - 100) // 2)
+        marked = "\n\n[cut to fit GitHub's limit]"
+        body = build(*(text if len(text) <= room else text[:room] + marked for text in (said, checked)))
     return body
 
 
@@ -494,7 +632,21 @@ def main(argv: list[str] | None = None) -> int:
     made.add_argument("--root", help="the worktree, so paths in the action log are relative")
     made.add_argument("--projects", help="Claude Code's projects folder (tests)")
     made.add_argument("--session", help="this session's id, for --agent-id latest:<role>")
+    made.add_argument("--numstat", help="git diff --numstat of the change, for the Reviewer's comment")
     made.add_argument("--out", required=True)
+
+    summed = commands.add_parser("summary", help="the Reviewer's summary for the issue (exit 4 if incomplete)")
+    summed.add_argument("--agent-id", required=True)
+    summed.add_argument("--issue", required=True)
+    summed.add_argument("--pr", required=True)
+    summed.add_argument("--round", default="1")
+    summed.add_argument("--sha", required=True)
+    summed.add_argument("--link", required=True, help="the link to the Reviewer's comment on the pull request")
+    summed.add_argument("--numstat", required=True, help="git diff --numstat of the change")
+    summed.add_argument("--root")
+    summed.add_argument("--projects")
+    summed.add_argument("--session")
+    summed.add_argument("--out", required=True)
 
     told = commands.add_parser("report", help="an agent's report alone")
     told.add_argument("--agent-id", required=True)
@@ -538,7 +690,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "comment":
         transcript = read_transcript(find_transcript(args.agent_id, projects, args.session))
         try:
-            body = comment(args.role, transcript, issue=args.issue, round=args.round, sha=args.sha, root=args.root)
+            changed = diff_size(Path(args.numstat).read_text(encoding="utf-8")) if args.numstat else None
+            body = comment(args.role, transcript, issue=args.issue, round=args.round, sha=args.sha, root=args.root,
+                           changed=changed)
         except WrongModel as exc:
             print(f"refused: {exc}", file=sys.stderr)
             return 3
@@ -547,9 +701,26 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"verdict": verdict(report), "results_moved": results_moved(report),
                           "sort": field(report, "SORT").lower(), "outcome": field(report, "OUTCOME"),
                           "commit": field(report, "COMMIT"), "questions": field(report, "Questions for the owner"),
+                          "risk": risk(report), "asked": asked(report), "passes": passes(report),
+                          "lacks": lacks(report) if args.role == "change-reviewer" else [],
                           "models": sorted(transcript.models),
                           "calls": len(transcript.calls), "characters": len(body),
                           "outside": outside(transcript.calls, args.root) if args.root else []}))
+    elif args.command == "summary":
+        transcript = read_transcript(find_transcript(args.agent_id, projects, args.session))
+        changed = diff_size(Path(args.numstat).read_text(encoding="utf-8"))
+        try:
+            body = summary(transcript, issue=args.issue, pr=args.pr, round=args.round, sha=args.sha, link=args.link,
+                           changed=changed, root=args.root)
+        except WrongModel as exc:
+            print(f"refused: {exc}", file=sys.stderr)
+            return 3
+        except Incomplete as exc:
+            print(f"refused: {exc}", file=sys.stderr)
+            return 4
+        write(args.out, body)
+        print(json.dumps({"verdict": verdict(transcript.report), "risk": risk(transcript.report),
+                          "asked": asked(transcript.report), "files": len(changed), "characters": len(body)}))
     elif args.command == "report":
         write(args.out, read_transcript(find_transcript(args.agent_id, projects, args.session)).report + "\n")
     elif args.command == "note":

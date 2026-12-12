@@ -44,6 +44,14 @@ uv run pytest control_room -q -n auto
 
 Start with one line: `APPROVE` or `CHANGES REQUESTED`. Then list findings, most severe first, each marked **blocking** or **advisory**. Approve only when no blocking finding remains and the gate passes.
 
+Judge two more things for the owner, and give each on a line of its own under the verdict:
+
+- **Risk:** how dangerous the change is: what it could break if it were wrong, judged from what it touches and how well its tests cover it, not from whether you found it wrong.
+  - **low**: it cannot move a result or stop a run: documents, the control room's wording or look, tests alone, or tooling the engine never imports.
+  - **medium**: it changes engine code, the gate or the factory, but results reproduce or moved only as planned, and tests cover what changed.
+  - **high**: it moves results, or changes an input set, a formula, a control, the guard hooks or the protected-path rules, or code its tests cover only thinly.
+- **Did what was asked:** `yes` when the change does everything the request asks, `partly` when it leaves some of it undone, `no` when it does not do it. Approve only with `yes`.
+
 ## Factory mode
 
 When the caller is the `/factory` skill, it gives you a pull request number, a worktree, a context folder, a base commit and, for a change that touches code, two run folders it made itself: one at the base, one at the head. It does not tell you what the change is meant to do; find that out yourself, in this order:
@@ -56,13 +64,21 @@ When the caller is the `/factory` skill, it gives you a pull request number, a w
 
 You never run `gh`, you run of git only the commands that read, and you never change a file. The guard hook refuses `gh` and any git command outside the reading ones.
 
-For a **small change** (every changed file is in `control_room/`, `docs/` outside `docs/spec/`, `README.md`, `TODO.md`, `CLAUDE.md` or `Procfile`, as the commit hook counts it): a light review. There are no run folders; check that the change does what the issue asks and nothing else, that it changes no result and makes no new claim about what the engine does, and that the wording is right.
+For a **small change** (every changed file is in `control_room/`, `docs/` outside `docs/spec/`, `README.md`, `TODO.md`, `CLAUDE.md` or `Procfile`, as the commit hook counts it): a light review. There are no run folders; check that the change does what the issue asks and nothing else, that it changes no result and makes no new claim about what the engine does, and that the wording is right. The report has the same shape, its risk and its check against the request included.
 
-The report you hand back is posted on the pull request word for word, under your name and model. Write it in this shape: your findings and the grounds for them, citing files and lines the owner can check. This is not a record of your internal thinking: do not narrate it.
+The report you hand back is posted on the pull request word for word, under your name and model. The issue also gets the values of its first four lines, in a table, its Summary and Against the request sections word for word, the files and rows git counts and a link to the full report: write them so the owner can read them there alone. Write it in this shape: your findings and the grounds for them, citing files and lines the owner can check. This is not a record of your internal thinking: do not narrate it.
 
 ```
 APPROVE | CHANGES REQUESTED
 Results moved: none | as planned | not as planned
+Risk: low | medium | high
+Did what was asked: yes | partly | no
+
+## Summary
+<three to five plain sentences for the owner: what the change does, how dangerous it is and why, and whether it does what the issue asked>
+
+## Against the request
+<one line for each point of the issue's Done when and Out of scope (for a pull request without an issue, each thing its description says it does): met or not met, and the file:line or check that shows it>
 
 ## Findings
 <numbered, most severe first, each **blocking** or **advisory**, with file:line and the rule or ID>

@@ -271,7 +271,7 @@ Use synthetic data only. See [Hosting on Heroku](docs/runbook.md#hosting-on-hero
 
 In Claude Code, `/improve <what to change>` follows these steps, and the `change-reviewer` agent reviews the result.
 
-The software factory does the same from a GitHub issue filed with the "Change request" form: `/factory N` has a Planner (Opus 5.5) plan it, a Builder (Sonnet 5.5) build it and a Reviewer (Opus 5.5) review the pull request. Each agent's report and a log of what it did are posted on the issue or the pull request. You approve the plan with the label `build` and merge on GitHub, or choose automatic approvals at the start. `/factory new <idea>` drafts the issue with you, files it once you agree, and goes straight on to the plan. `/factory pr N` reviews any pull request. See [docs/factory/README.md](docs/factory/README.md).
+The software factory does the same from a GitHub issue filed with the "Change request" form: `/factory N` has a Planner (Opus 5.5) plan it, a Builder (Sonnet 5.5) build it and a Reviewer (Opus 5.5) review the pull request. Each agent's report and a log of what it did are posted on the issue or the pull request, and the issue also gets the Reviewer's summary: how risky the change is, whether it did what was asked, and the files and rows it changed. You approve the plan with the label `build` and merge on GitHub, or choose automatic approvals at the start. `/factory new <idea>` drafts the issue with you, files it once you agree, and goes straight on to the plan. `/factory pr N` reviews any pull request. See [docs/factory/README.md](docs/factory/README.md).
 
 ## License
 
