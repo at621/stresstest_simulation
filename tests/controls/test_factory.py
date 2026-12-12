@@ -260,7 +260,7 @@ def test_the_comment_names_role_model_and_issue_and_carries_the_report(trail, tm
     assert "| 1 | Read | `src/stress/validate/__init__.py` |" in body
     assert "SECRET FILE TEXT" not in body, "tool results never reach GitHub"
     assert trail.markers(body) == [{"role": "planner", "issue": "12", "round": "1", "sha": "", "verdict": "",
-                                    "sort": "major"}]
+                                    "sort": "major", "risk": ""}]
 
 
 def test_a_transcript_on_another_model_is_refused(trail, tmp_path):
@@ -520,8 +520,8 @@ def plan_comment(trail, author=OWNER, sort="major"):
     return author, "plan text\n" + trail.marker("planner", 12, 1, sort=sort)
 
 
-def review(trail, sha, verdict, round_=1, author=OWNER):
-    return author, f"{verdict}\n" + trail.marker("change-reviewer", 12, round_, sha=sha, verdict=verdict)
+def review(trail, sha, verdict, round_=1, author=OWNER, risk="low"):
+    return author, f"{verdict}\n" + trail.marker("change-reviewer", 12, round_, sha=sha, verdict=verdict, risk=risk)
 
 
 def test_a_new_issue_is_planned(trail):
@@ -570,6 +570,36 @@ def test_an_approved_head_is_ready_or_merged(trail):
     approved = pr("h1", comments=[review(trail, "h1", "APPROVE")])
     assert trail.next_step(planned, approved, OWNER)[0] == "ready"
     assert trail.next_step(planned, approved, OWNER, auto=True)[0] == "merge"
+
+
+@pytest.mark.parametrize("risk, step", [("low", "merge"), ("medium", "merge"), ("high", "ready"), ("", "ready")])
+def test_a_high_risk_or_unjudged_change_is_never_merged_automatically(trail, risk, step):
+    """The owner reviews and merges a change the Reviewer judges high-risk, or one it gave no risk, by hand,
+    even with approvals automatic."""
+    planned = issue(["build", "auto"], [plan_comment(trail)])
+    approved = pr("h1", comments=[review(trail, "h1", "APPROVE", risk=risk)])
+    name, reason = trail.next_step(planned, approved, OWNER, auto=True)
+    assert name == step
+    if step == "ready":
+        assert "merge it on GitHub" in reason and ("high" in reason if risk else "no risk" in reason)
+    manual = issue(["build"], [plan_comment(trail)])
+    assert trail.next_step(manual, approved, OWNER)[0] == "ready", "with manual approvals the owner merges anyway"
+
+
+def test_the_reviewers_risk_goes_into_its_marker(trail, tmp_path):
+    projects = write_transcript(tmp_path, "r11", "change-reviewer",
+                                reviewer_records(REVIEW.replace("Risk: low", "Risk: high")))
+    body = trail.comment("change-reviewer", trail.read_transcript(trail.find_transcript("r11", projects)),
+                         issue=12, round=1, sha="h1")
+    assert trail.markers(body)[0]["risk"] == "high"
+
+
+def test_the_factory_leaves_a_high_risk_change_to_the_owner():
+    skill = (ROOT / ".claude" / "skills" / "factory" / "SKILL.md").read_text(encoding="utf-8")
+    assert "`Risk:` low or medium" in skill
+    assert "Risk high: the owner reviews it and merges it by hand." in skill
+    assert "always reviews and merges a high-risk change by hand" in (AGENTS / "change-reviewer.md").read_text(
+        encoding="utf-8")
 
 
 def test_changes_requested_send_it_back_twice_then_stop(trail):
@@ -696,7 +726,7 @@ def test_the_issue_gets_the_reviewers_summary_word_for_word(trail, tmp_path):
     assert link in body
     assert "nobody opened the page" not in body, "the findings stay on the pull request"
     assert trail.markers(body) == [{"role": "review-summary", "issue": "12", "round": "1", "sha": "abc1234def",
-                                    "verdict": "APPROVE", "sort": ""}]
+                                    "verdict": "APPROVE", "sort": "", "risk": "low"}]
 
 
 def test_a_summary_is_refused_for_another_agent_or_an_incomplete_report(trail, tmp_path):
