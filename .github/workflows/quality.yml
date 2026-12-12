@@ -1,7 +1,14 @@
 name: Stress engine quality
+# Every change reaches main by a pull request, so the gate runs on each pull request (on the merge
+# of its head with main) and on main itself. A push to another branch alone runs nothing: a branch
+# gets its gate once it has a pull request. Protection on main requires the job `gate` to pass.
 on:
   push:
+    branches: [main]
   pull_request:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:

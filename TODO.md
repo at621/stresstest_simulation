@@ -10,6 +10,21 @@ Work that is not done yet. Two other places hold what this file does not:
 - [ ] Split S2 by trigger (PD test, DPD, watchlist, forbearance) in the stage-migration report (A30). `analysis_sicr_attribution.csv` already gives the split by trigger and flag combination for each scenario and year.
 - [ ] Make notebook 04 a permanent output of every run, if wanted: through `/improve`, then update `README.md` and `docs/runbook.md`.
 
+## Software factory: from merge to first use
+
+The factory (`/factory`, [docs/factory/README.md](docs/factory/README.md)) is built. Before it is used:
+
+### Steps
+
+- [x] Install the GitHub CLI and run `gh auth login` (11 December 2026: gh 2.106.1 in `C:/Program Files/GitHub CLI/`).
+- [ ] Restart VS Code, so that its sessions find `gh` on the PATH.
+- [ ] Check the repository's visibility and plan: protection on a private repository needs a paid plan. Then set merge commits only and protect `main` ([runbook](docs/runbook.md#setting-it-up)).
+- [ ] Update the `claude` on the PATH (2.1.263 today; Fable 5.2 needs 2.1.290 or later). The VS Code extension is already newer.
+- [ ] First run, manual path: file "R3: block a blank `snapshot_date`" (the input-checks item below) with the form, run `/factory N`, approve with `build`, merge. Check that the three comments name three models, each with an action log.
+- [ ] First run, automatic path: a small change with Approvals "Automatic".
+- [ ] Run the protection check's new step for the factory's agents ([runbook](docs/runbook.md#the-factorys-agents)).
+- [ ] Decide whether an automatic run may also run `uv sync --frozen`, `mkdir -p C:/tmp/factory/...` and the Builder's checks (`uv run pytest`, `uv run ruff check`, `uv run lint-imports`) without a prompt. Today `.claude/settings.json` does not allow them, because they run code the Builder wrote, so a session whose permission mode asks can stop at a prompt mid-run (A47).
+
 ## At the next input-set rebuild
 
 A rebuild gives a new hash in every document, notebook and test, a new small dataset and a new approval. On 9 November 2026 the owner decided that these steps wait for the next rebuild that is needed anyway. The first step was due "at the next rebuild" since 18 October 2026, and two rebuilds (`57bf340df85d5a54`, `5a296ffe0e198705`) went by without it.

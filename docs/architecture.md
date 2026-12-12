@@ -79,16 +79,18 @@ Check the protection with [runbook.md](runbook.md) after any change to `.claude/
 
 - **CLAUDE.md files:** at the root, plus one each in `src/stress/params/` and `src/stress/ecl/`. Those two list the "apply once" rules for R6 and R8.
 - **`.claude/settings.json`:** deny rules for the archive, `inputs/bank/` and the locked folders, and the two hooks below. The hooks run with `py -3 -I`, so they work under any active virtualenv.
-- **The guard hook** `.claude/hooks/guard_paths.py`, before every tool call.
+- **The guard hook** `.claude/hooks/guard_paths.py`, before every tool call. It also locks `docs/spec/`, `inputs/<hash>/` and `runs/<run_id>/` against Edit and Write in any checkout, and holds the factory's agents to their roles (below).
 - **`/improve`** (`.claude/skills/improve/SKILL.md`) makes one major improvement on its own branch, once the user has approved its scope. The root `CLAUDE.md` sorts small changes from major ones.
   1. Tests first.
   2. The gate.
   3. A full run, compared against the run before the change.
   4. Review.
-- **`change-reviewer`** (`.claude/agents/change-reviewer.md`): a read-only reviewer that must approve every major change before it is merged. It returns APPROVE or CHANGES REQUESTED.
+- **`change-reviewer`** (`.claude/agents/change-reviewer.md`, Opus 5.5): a read-only reviewer that must approve every major change before it is merged. It returns APPROVE or CHANGES REQUESTED. In factory mode it reviews a pull request and its verdict sets the `factory-review` status.
+- **The software factory** (`/factory`, `.claude/skills/factory/`; [docs/factory/README.md](factory/README.md)): the session takes a GitHub issue through the `planner` (Fable 5.2, reads only), the `builder` (Sonnet 5.5, held by the guard hook to its worktree under `C:/tmp/factory/`, as far as a command's text shows) and `change-reviewer`. `trail.py` posts each agent's report and action log from its own transcript and refuses one from the wrong model. The three agents never run `gh` or a git command that writes; the session commits, pushes and posts.
+- **Branch protection** on `main` (GitHub, set by the owner as `docs/runbook.md` says): every change arrives by a pull request with the check `gate` and the status `factory-review`, admins included. Until it is set, the rule holds by `CLAUDE.md` alone, and the guard hook refuses a push onto `main` by a refspec.
 - **Test gate** `.claude/hooks/test_gate.py`, a Stop hook: when code under `src/`, `foundation/` or `tests/` has changed, it runs pytest, lint-imports and ruff, and blocks the stop until they pass. It does not run the control room's tests.
 - **Git pre-commit hook** `tests/githooks/pre-commit`: refuses protected paths and run folders, then runs the same three checks and, after them, the control room's tests (`uv run pytest control_room`). It skips both test suites, and checks traceability instead, when every staged file is on the small-change list in the hook. Enable it once per clone with `git config core.hooksPath tests/githooks`.
-- **CI** `.github/workflows/quality.yml` runs `tests/ci_gate.py` on Linux: the O1 check, ruff, the import rules, all tests, and then the control room's tests.
+- **CI** `.github/workflows/quality.yml` runs `tests/ci_gate.py` on Linux, on every pull request and every push to `main`: the O1 check, ruff, the import rules, all tests, and then the control room's tests.
 
 ## 6. Open items
 

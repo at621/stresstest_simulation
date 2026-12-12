@@ -1,0 +1,645 @@
+"""The software factory's trail (.claude/skills/factory/trail.py).
+
+Each factory agent's comment on GitHub is built from the agent's own transcript: its report word for
+word, the model the transcript shows, and a log of every tool call it made. The orchestrator works out
+the next step from the issue and the pull request alone, so a run can stop and resume.
+"""
+
+import importlib.util
+import itertools
+import json
+import re
+import subprocess
+import sys
+
+import pytest
+import yaml
+
+from tests.support import ROOT
+
+TRAIL = ROOT / ".claude" / "skills" / "factory" / "trail.py"
+AGENTS = ROOT / ".claude" / "agents"
+FORM = ROOT / ".github" / "ISSUE_TEMPLATE" / "change-request.yml"
+WORKTREE = "C:/tmp/factory/issue-12/worktree"
+OWNER = "owner-login"
+
+pytestmark = pytest.mark.control("Repository rules")
+
+
+@pytest.fixture(scope="module")
+def trail():
+    spec = importlib.util.spec_from_file_location("factory_trail", TRAIL)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses look their module up by name
+    spec.loader.exec_module(module)
+    yield module
+    sys.modules.pop(spec.name, None)
+
+
+def record(model=None, content=None, role="assistant", stamp="2026-12-11T10:00:00.000Z"):
+    message = {"role": role, "content": content or []}
+    if model:
+        message["model"] = model
+    return {"type": role, "timestamp": stamp, "message": message}
+
+
+IDS = itertools.count(1)
+
+
+def tool(name, **tool_input):
+    return {"type": "tool_use", "id": f"toolu_{next(IDS)}", "name": name, "input": tool_input}
+
+
+def handback(text):
+    """Claude Code 2.1.345 gives a custom agent a SubagentHandback tool; its report is that call's message."""
+    return tool("SubagentHandback", message=text)
+
+
+def resent(entry):
+    """Claude Code also stores each request it sent, earlier turns included, as an api-request-blob."""
+    return {"type": "api-request-blob", "message": entry["message"]}
+
+
+def write_transcript(folder, agent_id, agent_type, records, session="session-1"):
+    """A subagent's transcript and, unless agent_type is None, the meta file that names its agent."""
+    sub = folder / "projects" / "c--projects-stresstest-repo" / session / "subagents"
+    sub.mkdir(parents=True, exist_ok=True)
+    (sub / f"agent-{agent_id}.jsonl").write_text("\n".join(json.dumps(r) for r in records) + "\n", encoding="utf-8")
+    if agent_type is not None:
+        (sub / f"agent-{agent_id}.meta.json").write_text(json.dumps({"agentType": agent_type}), encoding="utf-8")
+    return folder / "projects"
+
+
+PLAN = "SORT: major\nSCOPE: R3 blocks a blank snapshot_date with a reason code\n\n## Plan\nFiles: src/stress/r3.py"
+
+
+def planner_records(model="claude-fable-5-2"):
+    return [
+        record(role="user", content=[{"type": "text", "text": "Plan issue #12"}]),
+        record(model, [{"type": "thinking", "thinking": "", "signature": "x"},
+                       tool("Read", file_path=f"{WORKTREE}/src/stress/validate/__init__.py")]),
+        record(role="user", content=[{"type": "tool_result", "tool_use_id": "x", "content": "SECRET FILE TEXT"}]),
+        record(model, [tool("Grep", pattern="snapshot_date", path=f"{WORKTREE}/src")]),
+        record(model, [tool("Glob", pattern="tests/unit/test_r3*.py")], stamp="2026-12-11T10:04:10.000Z"),
+        record(model, [{"type": "text", "text": PLAN}], stamp="2026-12-11T10:04:10.000Z"),
+    ]
+
+
+# --- the agents and the form agree with the trail --------------------------------------------------
+
+def frontmatter(path):
+    return yaml.safe_load(path.read_text(encoding="utf-8").split("---")[1])
+
+
+def test_each_factory_agent_runs_on_its_own_model(trail):
+    models = {}
+    for role, expected in trail.ROLES.items():
+        meta = frontmatter(AGENTS / f"{role}.md")
+        assert meta["name"] == role
+        assert meta["model"] == expected.model, role
+        models[role] = meta["model"]
+    assert len(set(models.values())) == len(models), "two agents share a model: no second opinion"
+
+
+def test_no_factory_agent_can_spawn_agents_or_reach_github(trail):
+    for role in trail.ROLES:
+        tools = {name.strip() for name in str(frontmatter(AGENTS / f"{role}.md")["tools"]).split(",")}
+        assert "Agent" not in tools and not any(name.startswith("mcp__") for name in tools), role
+    assert {"Edit", "Write", "Bash"}.isdisjoint(
+        {name.strip() for name in frontmatter(AGENTS / "planner.md")["tools"].split(",")})
+
+
+def test_the_issue_form_has_the_fields_the_trail_reads(trail):
+    form = yaml.safe_load(FORM.read_text(encoding="utf-8"))
+    labels = {item["attributes"]["label"] for item in form["body"]
+              if "label" in item.get("attributes", {})}
+    assert set(trail.FORM_FIELDS) <= labels
+    required = {item["attributes"]["label"] for item in form["body"]
+                if item.get("validations", {}).get("required")}
+    assert {"What", "Why", "Done when", "Approvals"} <= required
+    approvals = next(item for item in form["body"] if item.get("attributes", {}).get("label") == "Approvals")
+    assert any(option.startswith("Automatic") for option in approvals["attributes"]["options"])
+    assert "plan" in form["labels"]
+
+
+def test_the_trail_reads_the_forms_dropdowns_as_yaml_does(trail):
+    """trail.py runs on the standard library alone, so it reads the form's dropdowns with its own parser."""
+    form = yaml.safe_load(FORM.read_text(encoding="utf-8"))
+    dropdowns = {item["attributes"]["label"]: item["attributes"]["options"] for item in form["body"]
+                 if item.get("type") == "dropdown"}
+    assert trail.form_options() == dropdowns
+    assert set(dropdowns) == {"Kind", "Results", "Approvals"}
+
+
+def test_the_factory_skill_offers_new_and_stays_typed_by_the_owner():
+    skill = ROOT / ".claude" / "skills" / "factory" / "SKILL.md"
+    meta = frontmatter(skill)
+    assert meta["disable-model-invocation"] is True
+    assert "new <idea>" in meta["argument-hint"]
+    text = skill.read_text(encoding="utf-8")
+    assert "\n## new\n" in text
+    assert "--out C:/tmp/factory/drafts/<slug>.json" in text, "the draft's files are named with their folder"
+
+
+# --- reading a transcript ---------------------------------------------------------------------------
+
+def test_the_report_is_the_agents_last_text_word_for_word(trail, tmp_path):
+    projects = write_transcript(tmp_path, "a1", "planner", planner_records())
+    transcript = trail.read_transcript(trail.find_transcript("a1", projects))
+    assert transcript.report == PLAN
+    assert transcript.agent_type == "planner"
+    assert transcript.models == {"claude-fable-5-2"}
+    assert [name for name, _ in transcript.calls] == ["Read", "Grep", "Glob"]
+    assert transcript.seconds == 250
+
+
+def test_the_report_is_the_hand_back_when_the_agent_hands_back(trail, tmp_path):
+    """On Claude Code 2.1.345 a custom agent delivers its report through SubagentHandback; its last
+    plain text is only what it said while starting."""
+    records = [record("claude-opus-5-5", [{"type": "text", "text": "I'll start by looking at the diff."},
+                                          tool("Bash", command=f"cd {WORKTREE} && git diff be36d65")]),
+               record("claude-opus-5-5", [handback("APPROVE\nResults moved: none\n\n## Findings\nnone")])]
+    projects = write_transcript(tmp_path, "r9", "change-reviewer", records)
+    transcript = trail.read_transcript(trail.find_transcript("r9", projects))
+    assert transcript.report.startswith("APPROVE\nResults moved: none")
+    assert trail.verdict(transcript.report) == "APPROVE"
+    rows = trail.action_rows(transcript.calls, WORKTREE)
+    assert rows[-1] == "| 2 | SubagentHandback | `hand-back: 45 characters` |"
+
+
+def test_a_resent_request_does_not_count_a_call_twice(trail, tmp_path):
+    """Claude Code keeps each request it sent, with the earlier assistant turns in it, as an
+    api-request-blob whose message role is assistant."""
+    records = planner_records()
+    records[3:3] = [resent(records[1]), {"type": "api-request", "timestamp": "2026-12-11T10:01:00.000Z"}]
+    records.append(resent(records[1]))
+    projects = write_transcript(tmp_path, "a5", "planner", records)
+    transcript = trail.read_transcript(trail.find_transcript("a5", projects))
+    assert [name for name, _ in transcript.calls] == ["Read", "Grep", "Glob"]
+
+
+def test_a_call_repeated_under_one_id_is_counted_once(trail, tmp_path):
+    call = tool("Read", file_path=f"{WORKTREE}/x.py")
+    records = [record("claude-fable-5-2", [call]), record("claude-fable-5-2", [call]),
+               record("claude-fable-5-2", [{"type": "text", "text": PLAN}])]
+    projects = write_transcript(tmp_path, "a6", "planner", records)
+    assert len(trail.read_transcript(trail.find_transcript("a6", projects)).calls) == 1
+
+
+def test_an_edit_outside_the_issues_worktree_is_found(trail):
+    other = WORKTREE.replace("issue-12", "issue-13")
+    calls = [("Edit", {"file_path": f"{WORKTREE}/src/x.py"}), ("Write", {"file_path": f"{other}/src/y.py"}),
+             ("Write", {"file_path": "C:/projects/stresstest_repo/src/z.py"}), ("Read", {"file_path": "C:/a.py"}),
+             ("Write", {"file_path": WORKTREE.replace("/", "\\") + r"\docs\n.md"}),
+             ("NotebookEdit", {"notebook_path": "C:/n.ipynb"})]
+    assert trail.outside(calls, WORKTREE) == [f"{other}/src/y.py", "C:/projects/stresstest_repo/src/z.py", "C:/n.ipynb"]
+
+
+def test_an_edit_that_climbs_out_of_the_worktree_is_found(trail):
+    """A path is judged where it leads, not by how it starts (second review, 11 December 2026)."""
+    out = f"{WORKTREE}/../../../../projects/stresstest_repo/src/x.py"
+    calls = [("Write", {"file_path": out}), ("Edit", {"file_path": f"{WORKTREE}/src/../tests/x.py"}),
+             ("Write", {"file_path": "/c/tmp/factory/issue-12/worktree/docs/y.md"}),
+             ("Write", {"file_path": "src/z.py"})]
+    assert trail.outside(calls, WORKTREE) == [out, "src/z.py"]
+
+
+def test_a_missing_transcript_is_an_error(trail, tmp_path):
+    with pytest.raises(FileNotFoundError):
+        trail.find_transcript("nope", tmp_path)
+    with pytest.raises(FileNotFoundError):
+        trail.find_transcript("latest:planner", tmp_path, session="session-1")
+
+
+def test_the_newest_transcript_of_a_role_in_this_session_can_be_found_without_its_id(trail, tmp_path):
+    import os
+    projects = write_transcript(tmp_path, "old", "planner", planner_records())
+    write_transcript(tmp_path, "new", "planner", planner_records())
+    write_transcript(tmp_path, "other", "builder", planner_records())
+    write_transcript(tmp_path, "elsewhere", "planner", planner_records(), session="session-2")
+    sub = projects / "c--projects-stresstest-repo" / "session-1" / "subagents"
+    os.utime(sub / "agent-old.jsonl", (1_000_000, 1_000_000))
+    os.utime(sub / "agent-other.jsonl", (9_000_000_000, 9_000_000_000))
+    elsewhere = projects / "c--projects-stresstest-repo" / "session-2" / "subagents" / "agent-elsewhere.jsonl"
+    os.utime(elsewhere, (9_000_000_000, 9_000_000_000))
+    assert trail.find_transcript("latest:planner", projects, session="session-1").name == "agent-new.jsonl"
+    with pytest.raises(ValueError, match="session"):
+        trail.find_transcript("latest:planner", projects)
+
+
+def test_the_planners_questions_are_read_from_its_plan(trail):
+    assert trail.field("**Questions for the owner**: none", "Questions for the owner") == "none"
+    assert trail.field("**Questions for the owner**: 1. Which code?", "Questions for the owner") == "1. Which code?"
+
+
+def test_the_comment_names_role_model_and_issue_and_carries_the_report(trail, tmp_path):
+    projects = write_transcript(tmp_path, "a1", "planner", planner_records())
+    body = trail.comment("planner", trail.read_transcript(trail.find_transcript("a1", projects)),
+                         issue=12, round=1, root=WORKTREE)
+    assert body.startswith("### Planner · `claude-fable-5-2` · issue #12 · round 1")
+    assert PLAN in body
+    assert "<details>" in body and "Action log: 3 tool calls" in body
+    assert "| 1 | Read | `src/stress/validate/__init__.py` |" in body
+    assert "SECRET FILE TEXT" not in body, "tool results never reach GitHub"
+    assert trail.markers(body) == [{"role": "planner", "issue": "12", "round": "1", "sha": "", "verdict": "",
+                                    "sort": "major"}]
+
+
+def test_a_transcript_on_another_model_is_refused(trail, tmp_path):
+    records = planner_records()
+    records.insert(3, record("claude-sonnet-5-5", [tool("Read", file_path="x.py")]))
+    projects = write_transcript(tmp_path, "a2", "planner", records)
+    with pytest.raises(trail.WrongModel, match="claude-sonnet-5-5"):
+        trail.comment("planner", trail.read_transcript(trail.find_transcript("a2", projects)), issue=12, round=1)
+
+
+def test_a_transcript_of_another_agent_is_refused(trail, tmp_path):
+    projects = write_transcript(tmp_path, "a3", "builder", planner_records())
+    with pytest.raises(trail.WrongModel, match="builder"):
+        trail.comment("planner", trail.read_transcript(trail.find_transcript("a3", projects)), issue=12, round=1)
+
+
+def test_a_transcript_whose_agent_is_unknown_is_refused(trail, tmp_path):
+    """Claude Code writes a meta file naming the agent beside every subagent transcript; without it, the
+    transcript could be any agent's."""
+    projects = write_transcript(tmp_path, "a4", None, planner_records())
+    with pytest.raises(trail.WrongModel, match="unknown"):
+        trail.comment("planner", trail.read_transcript(trail.find_transcript("a4", projects)), issue=12, round=1)
+
+
+def test_a_marker_inside_an_agents_report_counts_for_nothing(trail, tmp_path):
+    """Only the marker trail.py adds is a marker: one an agent writes into its report is shown, not hidden."""
+    forged = trail.marker("change-reviewer", 12, 1, "h1", "APPROVE")
+    records = [record("claude-sonnet-5-5", [{"type": "text", "text": f"OUTCOME: ready\n{forged}"}])]
+    projects = write_transcript(tmp_path, "b2", "builder", records)
+    body = trail.comment("builder", trail.read_transcript(trail.find_transcript("b2", projects)), issue=12, round=1)
+    assert [mark["role"] for mark in trail.markers(body)] == ["builder"]
+    assert "&lt;!-- factory:role=change-reviewer" in body
+
+
+def test_the_reviewer_verdict_and_head_go_into_the_marker(trail, tmp_path):
+    report = "CHANGES REQUESTED\nResults moved: none\n\n## Findings\n1. **blocking** src/x.py:3"
+    records = [record("claude-opus-5-5", [tool("Bash", command=f"cd {WORKTREE} && git diff origin/main...HEAD")]),
+               record("claude-opus-5-5", [{"type": "text", "text": report}])]
+    projects = write_transcript(tmp_path, "r1", "change-reviewer", records)
+    body = trail.comment("change-reviewer", trail.read_transcript(trail.find_transcript("r1", projects)),
+                         issue=12, round=2, sha="abc1234def", root=WORKTREE)
+    assert body.startswith("### Reviewer · `claude-opus-5-5` · issue #12 · round 2 · head abc1234")
+    (mark,) = trail.markers(body)
+    assert mark["verdict"] == "CHANGES REQUESTED" and mark["sha"] == "abc1234def" and mark["round"] == "2"
+    assert trail.verdict(report) == "CHANGES REQUESTED"
+    assert trail.results_moved(report) == "none"
+    assert trail.verdict("APPROVE\nResults moved: as planned") == "APPROVE"
+    assert trail.verdict("Looks fine to me") == ""
+
+
+def test_the_builder_report_gives_outcome_and_commit_subject(trail):
+    report = "OUTCOME: ready\nCOMMIT: Block a blank snapshot_date in R3\n\n## What I built\n..."
+    assert trail.field(report, "OUTCOME") == "ready"
+    assert trail.field(report, "COMMIT") == "Block a blank snapshot_date in R3"
+    assert trail.field("OUTCOME: BLOCKED: which reason code?", "OUTCOME") == "BLOCKED: which reason code?"
+    assert trail.field("no fields", "COMMIT") == ""
+
+
+# --- what reaches GitHub ----------------------------------------------------------------------------
+
+@pytest.mark.parametrize("text, hidden", [
+    ("cat C:/projects/stresstest_repo/archive/notes.md", "archive"),
+    (r"ls inputs\bank", "bank"),
+    ("token ghp_" + "a" * 36, "ghp_"),
+    ("github_pat_" + "b" * 40, "github_pat_"),
+    ("key sk-ant-api03-" + "c" * 30, "sk-ant"),
+    ("AIza" + "d" * 35, "AIza"),
+])
+def test_protected_names_and_secrets_are_masked(trail, text, hidden):
+    assert hidden not in trail.mask(text)
+
+
+def test_paths_are_made_relative_and_the_home_folder_hidden(trail):
+    home = str(trail.Path.home())
+    assert trail.mask(f"{WORKTREE}/src/x.py", WORKTREE) == "src/x.py"
+    assert trail.mask(WORKTREE.replace("/", "\\") + r"\src\x.py", WORKTREE) == r"src\x.py"
+    assert trail.mask("cd /c/tmp/factory/issue-12/worktree && ls src", WORKTREE) == "cd . && ls src"
+    assert trail.mask(f'cd "{WORKTREE}" && ls', WORKTREE) == 'cd "." && ls'
+    assert home not in trail.mask(f"{home}/.claude/plans/p.md")
+    assert trail.mask("an archived page", WORKTREE) == "an archived page"
+
+
+def test_an_action_log_entry_never_breaks_the_table(trail):
+    (row,) = trail.action_rows([("Bash", {"command": "uv run pytest | tail -3\n`x`"})], WORKTREE)
+    assert row.count(" | ") == 2 and "\n" not in row and "`x`" not in row
+
+
+def test_a_long_comment_fits_githubs_limit(trail, tmp_path):
+    records = [record("claude-sonnet-5-5", [tool("Read", file_path=f"{WORKTREE}/src/f{i}.py")]) for i in range(4000)]
+    records.append(record("claude-sonnet-5-5", [{"type": "text", "text": "OUTCOME: ready\n" + "y" * 30_000}]))
+    projects = write_transcript(tmp_path, "b1", "builder", records)
+    body = trail.comment("builder", trail.read_transcript(trail.find_transcript("b1", projects)), issue=12, round=1)
+    assert len(body) <= trail.GITHUB_LIMIT
+    assert "y" * 30_000 in body, "the report is kept whole"
+    assert re.search(r"\d+ more calls not shown", body)
+    assert trail.markers(body), "the marker survives the cut"
+
+
+# --- the issue and the changed files ----------------------------------------------------------------
+
+ISSUE_BODY = """### What
+
+A blank snapshot_date raises a raw TypeError in R3.
+
+### Why
+
+The run dies without a reason.
+
+### Kind
+
+major
+
+### IDs
+
+_No response_
+
+### Done when
+
+A test with a blank snapshot_date gets a block and a reason code.
+
+### Approvals
+
+Automatic: approve the plan and merge without me when every check passes
+"""
+
+
+def test_the_issue_form_is_read_back_field_by_field(trail):
+    fields = trail.parse_issue(ISSUE_BODY)
+    assert fields["What"] == "A blank snapshot_date raises a raw TypeError in R3."
+    assert fields["IDs"] == ""
+    assert fields["Done when"].startswith("A test with a blank")
+    assert trail.automatic(fields)
+    assert not trail.automatic(trail.parse_issue("### Approvals\n\nManual: I approve the plan and merge"))
+
+
+DRAFT = """### What
+
+R3 raises a raw TypeError on a blank snapshot_date; it should block the facility with a reason code.
+
+### Why
+
+The run dies without saying which facility or why.
+
+### Kind
+
+major
+
+### Results
+
+must not move
+
+### IDs
+
+_No response_
+
+### Done when
+
+A unit test that feeds R3 a blank snapshot_date gets a block with a reason code.
+
+### Out of scope
+
+_No response_
+
+### Approvals
+
+Automatic: approve the plan and merge without me when every check passes
+"""
+TITLE = "R3: block a blank `snapshot_date` with a reason code"
+
+
+def test_a_drafted_issue_in_the_forms_shape_passes_the_check(trail):
+    """/factory new writes the issue body in the shape GitHub gives a form-filed issue: every heading of
+    the form, in its order, then checks it."""
+    checked = trail.check_form(DRAFT, trail.form_options(), TITLE)
+    assert checked["ok"] and checked["automatic"], checked
+    assert checked["missing"] == checked["absent"] == checked["extra"] == checked["title"] == []
+    assert checked["unknown"] == {} and checked["in_order"]
+    assert checked["fields"]["Results"] == "must not move"
+
+
+def test_a_draft_with_a_gap_or_a_value_the_form_lacks_is_reported(trail):
+    draft = ("### What\n\nBlock a blank date.\n\n### Why\n\nIt crashes.\n\n### Kind\n\nhuge\n\n"
+             "### Results\n\nmaybe\n\n### Notes\n\nextra\n\n### Approvals\n\nManual: I approve the plan and merge\n")
+    checked = trail.check_form(draft, trail.form_options())
+    assert not checked["ok"]
+    assert checked["missing"] == ["Done when"]
+    assert checked["absent"] == ["IDs", "Done when", "Out of scope"]
+    assert checked["unknown"] == {"Kind": "huge", "Results": "maybe"}
+    assert checked["extra"] == ["Notes"]
+    assert not checked["automatic"]
+    assert trail.check_form("### What\n\nx\n", trail.form_options())["missing"] == ["Why", "Done when", "Approvals"]
+
+
+def test_a_draft_with_the_forms_headings_out_of_order_is_reported(trail):
+    """The third review (11 December 2026): a draft must look like a form-filed issue, all eight headings
+    in the form's order."""
+    what, rest = DRAFT.split("### Why", 1)
+    checked = trail.check_form("### Why" + rest + what, trail.form_options())
+    assert not checked["ok"] and not checked["in_order"] and checked["absent"] == []
+
+
+@pytest.mark.parametrize("title, problem", [
+    ("", "empty"), ("Block a\nblank date", "one line"), ("x" * 73, "72"), ("Verb first: one change", "form"),
+])
+def test_a_title_the_owner_would_not_recognise_on_github_is_reported(trail, title, problem):
+    checked = trail.check_form(DRAFT, trail.form_options(), title)
+    assert not checked["ok"] and any(problem in line for line in checked["title"]), checked["title"]
+
+
+@pytest.mark.parametrize("path", [".claude/settings.json", ".github/workflows/quality.yml", "CLAUDE.md",
+                                  "src/stress/ecl/CLAUDE.md", "tests/githooks/pre-commit", "docs/spec/README.md",
+                                  "inputs/5a296ffe0e198705/facilities.parquet"])
+def test_a_change_to_the_guardrails_or_locked_folders_is_flagged(trail, path):
+    assert trail.guarded(["src/stress/cli.py", path]) == [path]
+
+
+@pytest.mark.parametrize("path", ["pyproject.toml", "uv.lock", "tests/ci_gate.py", "tests/traceability.py",
+                                  "tests/conftest.py", "tests/controls/test_guard_hook.py"])
+def test_a_change_to_the_gates_own_rules_is_flagged_for_the_owner(trail, path):
+    """The Builder may change these when the plan says so, but an automatic merge never takes them
+    (second review, 11 December 2026): they set what the gate checks."""
+    assert trail.gate_rules(["src/stress/cli.py", "tests/unit/test_x.py", path]) == [path]
+    assert trail.guarded([path]) == []
+
+
+def test_a_small_change_is_recognised_as_the_commit_hook_does(trail):
+    assert trail.small(["control_room/index.html", "docs/runbook.md", "README.md", "TODO.md", "Procfile"])
+    assert not trail.small(["docs/spec/README.md"])
+    assert not trail.small(["docs/runbook.md", "src/stress/cli.py"])
+    assert not trail.small([])
+
+
+# --- the next step, from GitHub alone ---------------------------------------------------------------
+
+def issue(labels=(), comments=(), author=OWNER, state="OPEN", body="### Approvals\n\nManual: I approve"):
+    return {"number": 12, "title": "R3: block a blank snapshot_date", "body": body, "state": state,
+            "author": {"login": author}, "labels": [{"name": name} for name in labels],
+            "comments": [{"author": {"login": who}, "body": text} for who, text in comments]}
+
+
+def pr(head="h1", state="OPEN", comments=(), body_marker=True):
+    body = "Closes #12\n\n<!-- factory:role=builder issue=12 round=1 sha= verdict= sort= -->" if body_marker else ""
+    return {"number": 7, "state": state, "headRefOid": head, "author": {"login": OWNER}, "body": body,
+            "comments": [{"author": {"login": who}, "body": text} for who, text in comments]}
+
+
+def plan_comment(trail, author=OWNER, sort="major"):
+    return author, "plan text\n" + trail.marker("planner", 12, 1, sort=sort)
+
+
+def review(trail, sha, verdict, round_=1, author=OWNER):
+    return author, f"{verdict}\n" + trail.marker("change-reviewer", 12, round_, sha=sha, verdict=verdict)
+
+
+def test_a_new_issue_is_planned(trail):
+    assert trail.next_step(issue(["plan"]), None, OWNER)[0] == "plan"
+
+
+def test_an_issue_by_someone_else_is_refused(trail):
+    assert trail.next_step(issue(["plan"], author="stranger"), None, OWNER)[0] == "refuse"
+
+
+def test_a_marker_posted_by_someone_else_counts_for_nothing(trail):
+    assert trail.next_step(issue(["plan", "build"], [plan_comment(trail, author="stranger")]), None, OWNER)[0] == "plan"
+
+
+def test_a_plan_waits_for_the_owner_unless_approvals_are_automatic(trail):
+    planned = [plan_comment(trail)]
+    assert trail.next_step(issue(["plan"], planned), None, OWNER)[0] == "wait"
+    assert trail.next_step(issue(["plan", "auto"], planned), None, OWNER)[0] == "approve"
+    assert trail.next_step(issue(["plan"], planned), None, OWNER, auto=True)[0] == "approve"
+    automatic = "### Approvals\n\nAutomatic: approve the plan and merge without me when every check passes"
+    assert trail.next_step(issue(["plan"], planned, body=automatic), None, OWNER)[0] == "approve"
+
+
+def test_a_plan_that_needs_the_owner_is_never_approved_automatically(trail):
+    planned = [plan_comment(trail, sort="needs-owner")]
+    assert trail.next_step(issue(["plan", "auto"], planned), None, OWNER)[0] == "stop"
+
+
+@pytest.mark.parametrize("label", ["needs-owner", "needs-human"])
+def test_a_stop_label_stops(trail, label):
+    assert trail.next_step(issue(["build", label], [plan_comment(trail)]), pr(), OWNER)[0] == "stop"
+
+
+def test_an_approved_plan_is_built(trail):
+    assert trail.next_step(issue(["build"], [plan_comment(trail)]), None, OWNER)[0] == "build"
+
+
+def test_a_pull_request_is_reviewed_at_its_head(trail):
+    planned = issue(["build"], [plan_comment(trail)])
+    assert trail.next_step(planned, pr("h1"), OWNER)[0] == "review"
+    assert trail.next_step(planned, pr("h2", comments=[review(trail, "h1", "APPROVE")]), OWNER)[0] == "review"
+
+
+def test_an_approved_head_is_ready_or_merged(trail):
+    planned = issue(["build"], [plan_comment(trail)])
+    approved = pr("h1", comments=[review(trail, "h1", "APPROVE")])
+    assert trail.next_step(planned, approved, OWNER)[0] == "ready"
+    assert trail.next_step(planned, approved, OWNER, auto=True)[0] == "merge"
+
+
+def test_changes_requested_send_it_back_twice_then_stop(trail):
+    planned = issue(["build"], [plan_comment(trail)])
+    one = [review(trail, "h1", "CHANGES REQUESTED", 1)]
+    assert trail.next_step(planned, pr("h1", comments=one), OWNER)[0] == "fix"
+    two = one + [review(trail, "h2", "CHANGES REQUESTED", 2)]
+    assert trail.next_step(planned, pr("h2", comments=two), OWNER)[0] == "fix"
+    three = two + [review(trail, "h3", "CHANGES REQUESTED", 3)]
+    assert trail.next_step(planned, pr("h3", comments=three), OWNER) == (
+        "stop", "needs-human: two rounds of changes did not settle the review")
+
+
+def test_a_merged_pull_request_or_closed_issue_is_done(trail):
+    planned = issue(["build"], [plan_comment(trail)])
+    assert trail.next_step(planned, pr(state="MERGED"), OWNER)[0] == "done"
+    assert trail.next_step(issue(["build"], [plan_comment(trail)], state="CLOSED"), None, OWNER)[0] == "done"
+
+
+def test_a_closed_pull_request_is_built_again(trail):
+    assert trail.next_step(issue(["build"], [plan_comment(trail)]), pr(state="CLOSED"), OWNER)[0] == "build"
+
+
+# --- the command line -------------------------------------------------------------------------------
+
+def test_the_command_line_writes_a_comment_and_reports_its_fields(trail, tmp_path):
+    projects = write_transcript(tmp_path, "a1", "planner", planner_records())
+    out = tmp_path / "comment.md"
+    result = subprocess.run([sys.executable, "-I", str(TRAIL), "comment", "--role", "planner", "--agent-id", "a1",
+                             "--issue", "12", "--round", "1", "--root", WORKTREE, "--projects", str(projects),
+                             "--out", str(out)], capture_output=True, text=True, encoding="utf-8", check=False)
+    assert result.returncode == 0, result.stderr
+    printed = json.loads(result.stdout)
+    assert printed["sort"] == "major" and printed["outside"] == [] and printed["calls"] == 3
+    assert out.read_text(encoding="utf-8").startswith("### Planner")
+
+
+def test_the_command_line_refuses_a_wrong_model_with_its_own_exit_code(trail, tmp_path):
+    projects = write_transcript(tmp_path, "a2", "planner", planner_records(model="claude-haiku-5-5"))
+    result = subprocess.run([sys.executable, "-I", str(TRAIL), "comment", "--role", "planner", "--agent-id", "a2",
+                             "--issue", "12", "--round", "1", "--projects", str(projects),
+                             "--out", str(tmp_path / "c.md")], capture_output=True, text=True, encoding="utf-8",
+                            check=False)
+    assert result.returncode == 3 and "claude-haiku-5-5" in result.stderr
+    assert not (tmp_path / "c.md").exists()
+
+
+def test_the_command_line_sorts_the_changed_files(trail, tmp_path):
+    files = tmp_path / "changed.txt"
+    files.write_text("src/stress/cli.py\npyproject.toml\n.claude/settings.json\n", encoding="utf-8")
+    result = subprocess.run([sys.executable, "-I", str(TRAIL), "paths", "--files", str(files)], capture_output=True,
+                            text=True, encoding="utf-8", check=False)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {"guarded": [".claude/settings.json"], "gate_rules": ["pyproject.toml"],
+                                         "small": False, "files": 3}
+
+
+def test_the_command_line_checks_a_drafted_issue_and_writes_it_as_github_takes_it(trail, tmp_path):
+    """The title and body go to GitHub inside a JSON file that gh posts as it is: no shell reads the title,
+    so backticks, quotes and dollar signs reach GitHub as the owner approved them (third review)."""
+    body, title, out = tmp_path / "draft.md", tmp_path / "draft.title", tmp_path / "issue.json"
+    body.write_text(DRAFT, encoding="utf-8")
+    title.write_text(TITLE + "\n", encoding="utf-8")
+    result = subprocess.run([sys.executable, "-I", str(TRAIL), "form", "--body", str(body), "--title-file", str(title),
+                             "--out", str(out)], capture_output=True, text=True, encoding="utf-8", check=False)
+    assert result.returncode == 0, result.stderr
+    printed = json.loads(result.stdout)
+    assert printed["ok"] and printed["fields"]["Kind"] == "major"
+    assert json.loads(out.read_text(encoding="utf-8")) == {"title": TITLE, "body": DRAFT, "labels": ["plan"]}
+
+
+def test_the_command_line_writes_no_issue_from_a_draft_that_fails_the_check(trail, tmp_path):
+    body, title, out = tmp_path / "draft.md", tmp_path / "draft.title", tmp_path / "issue.json"
+    body.write_text(DRAFT.replace("### Done when", "### Done"), encoding="utf-8")
+    title.write_text(TITLE, encoding="utf-8")
+    result = subprocess.run([sys.executable, "-I", str(TRAIL), "form", "--body", str(body), "--title-file", str(title),
+                             "--out", str(out)], capture_output=True, text=True, encoding="utf-8", check=False)
+    assert result.returncode == 4 and not json.loads(result.stdout)["ok"]
+    assert not out.exists()
+
+
+def test_the_pull_request_is_written_as_github_takes_it(trail, tmp_path):
+    issue_json, body, out = tmp_path / "issue.json", tmp_path / "pr-body.md", tmp_path / "pr-new.json"
+    issue_json.write_text(json.dumps({"number": 12, "title": TITLE, "body": DRAFT}), encoding="utf-8")
+    body.write_text("Closes #12\n\nreport", encoding="utf-8")
+    result = subprocess.run([sys.executable, "-I", str(TRAIL), "pull", "--issue", str(issue_json), "--body", str(body),
+                             "--branch", "factory/issue-12", "--out", str(out)], capture_output=True, text=True,
+                            encoding="utf-8", check=False)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(out.read_text(encoding="utf-8")) == {"title": TITLE, "head": "factory/issue-12", "base": "main",
+                                                           "body": "Closes #12\n\nreport"}
+
+
+def test_the_command_line_writes_no_issue_without_a_title(trail, tmp_path):
+    body, out = tmp_path / "draft.md", tmp_path / "issue.json"
+    body.write_text(DRAFT, encoding="utf-8")
+    result = subprocess.run([sys.executable, "-I", str(TRAIL), "form", "--body", str(body), "--out", str(out)],
+                            capture_output=True, text=True, encoding="utf-8", check=False)
+    assert result.returncode == 4 and "title" in result.stderr
+    assert not out.exists()

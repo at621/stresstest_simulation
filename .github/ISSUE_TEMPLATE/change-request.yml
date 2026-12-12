@@ -1,0 +1,70 @@
+name: Change request
+description: One change to the stress engine, for the software factory (/factory) to plan, build and review.
+title: "Verb first: one change"
+labels: ["plan"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One change per issue: two wishes are two issues. Without a "Done when" a machine can check, the Planner sends the issue back with questions.
+        A change to the parameter set, the scenario library or the generator needs a new input set; that stays on the owner's machine, outside the factory.
+  - type: textarea
+    id: what
+    attributes:
+      label: What
+      description: The behaviour you want, and what happens today.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What goes wrong today, and the requirement if there is one.
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      description: CLAUDE.md has the rule; the Planner decides if you are not sure.
+      options:
+        - not sure
+        - small
+        - major
+      default: 0
+  - type: dropdown
+    id: results
+    attributes:
+      label: Results
+      description: May the engine's results move? If they may, say where under What.
+      options:
+        - must not move
+        - expected to move
+  - type: input
+    id: ids
+    attributes:
+      label: IDs
+      description: Requirement or AT IDs from docs/spec, if any.
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: A check a machine can run, such as a test that must pass.
+    validations:
+      required: true
+  - type: textarea
+    id: out
+    attributes:
+      label: Out of scope
+      description: What the agents must leave alone.
+  - type: dropdown
+    id: approvals
+    attributes:
+      label: Approvals
+      description: Automatic approves the plan and merges the pull request without you, but only when the plan has no questions, the gate is green, the Reviewer approves, results moved only as planned and no guardrail changed.
+      options:
+        - "Manual: I approve the plan and merge"
+        - "Automatic: approve the plan and merge without me when every check passes"
+      default: 0
+    validations:
+      required: true
