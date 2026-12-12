@@ -58,7 +58,7 @@ You never run `gh`, you run of git only the commands that read, and you never ch
 
 For a **small change** (every changed file is in `control_room/`, `docs/` outside `docs/spec/`, `README.md`, `TODO.md`, `CLAUDE.md` or `Procfile`, as the commit hook counts it): a light review. There are no run folders; check that the change does what the issue asks and nothing else, that it changes no result and makes no new claim about what the engine does, and that the wording is right.
 
-The report you hand back is posted on the pull request word for word, under your name and model. Write it in this shape:
+The report you hand back is posted on the pull request word for word, under your name and model. Write it in this shape: your findings and the grounds for them, citing files and lines the owner can check. This is not a record of your internal thinking: do not narrate it.
 
 ```
 APPROVE | CHANGES REQUESTED
@@ -69,9 +69,9 @@ Results moved: none | as planned | not as planned
 
 ## What I read
 
-## What I weighed
+## Options considered
 
-## Decision and why
+## Decision and its grounds
 
-## Doubts
+## Risks and open points
 ```

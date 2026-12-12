@@ -28,7 +28,7 @@ In a later round, address every blocking finding, or the gate failure, and say f
 
 ## Report
 
-Hand back your report exactly in this shape:
+Hand back your report exactly in this shape. Write what you built and the grounds for it, citing files and lines the owner can check. This is not a record of your internal thinking: do not narrate it.
 
 ```
 OUTCOME: ready | BLOCKED: <question>
@@ -49,7 +49,7 @@ ruff: ... · import rules: ... · tests run: <which, and the outcome>
 ## Deviations from the plan
 none | <each, and why>
 
-## What I weighed
+## Options considered
 
-## Doubts
+## Risks and open points
 ```

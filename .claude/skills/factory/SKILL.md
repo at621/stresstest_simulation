@@ -1,6 +1,6 @@
 ---
 name: factory
-description: Take one GitHub issue through the software factory. The Planner (Fable 5.2) plans it, the owner approves on GitHub, the Builder (Sonnet 5.5) builds it in a worktree, the session opens the pull request, and the Reviewer (change-reviewer, Opus 5.5) reviews it; every agent's report and action log is posted on the issue or the pull request. Also shapes a new issue with the owner and files it (new <idea>), and reviews any pull request (pr N). Typed by the user only, as /factory N, /factory N --auto, /factory new <idea> or /factory pr N.
+description: Take one GitHub issue through the software factory. The Planner (Opus 5.5) plans it, the owner approves on GitHub, the Builder (Sonnet 5.5) builds it in a worktree, the session opens the pull request, and the Reviewer (change-reviewer, Opus 5.5) reviews it; every agent's report and action log is posted on the issue or the pull request. Also shapes a new issue with the owner and files it (new <idea>), and reviews any pull request (pr N). Typed by the user only, as /factory N, /factory N --auto, /factory new <idea> or /factory pr N.
 argument-hint: "N | N --auto | new <idea> | pr N"
 disable-model-invocation: true
 ---
@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 `$ARGUMENTS` is `N` (issue N), `N --auto` (the same, with approvals automatic), `new <idea>` (shape an issue from the owner's idea with them, file it, then go on as for `N`), or `pr N` (review pull request N only).
 
-You are the **orchestrator**. Three agents do the work, each on its own model, so that no model judges its own work: `planner`, `builder` and `change-reviewer`. You move the issue between them, and you alone write to git and GitHub. GitHub holds the state: labels, the pull request and hidden markers in the comments; `trail.py` reads them and tells you the next step, so a run can stop and resume.
+You are the **orchestrator**. Three agents do the work: `planner`, `builder` and `change-reviewer`. The Builder runs on a model of its own, so that no model reviews code it wrote; the Planner and the Reviewer share Opus 5.5. You move the issue between them, and you alone write to git and GitHub. GitHub holds the state: labels, the pull request and hidden markers in the comments; `trail.py` reads them and tells you the next step, so a run can stop and resume.
 
 ## Ground rules
 
