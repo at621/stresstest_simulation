@@ -629,6 +629,7 @@ REVIEW = """APPROVE
 Results moved: none
 Risk: low
 Did what was asked: yes
+Visual check: passed
 
 ## Summary
 The page title turns blue through the existing `--run` token. Low risk: it is one line of CSS in the
@@ -797,7 +798,11 @@ def test_the_command_line_sorts_the_changed_files(trail, tmp_path):
                             text=True, encoding="utf-8", check=False)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == {"guarded": [".claude/settings.json"], "gate_rules": ["pyproject.toml"],
-                                         "small": False, "files": 3}
+                                         "small": False, "ui": [], "files": 3}
+    files.write_text("control_room/index.html\ncontrol_room/test_server.py\ndocs/factory/flow.html\n", encoding="utf-8")
+    result = subprocess.run([sys.executable, "-I", str(TRAIL), "paths", "--files", str(files)], capture_output=True,
+                            text=True, encoding="utf-8", check=False)
+    assert json.loads(result.stdout)["ui"] == ["control_room", "docs/factory/flow.html"]
 
 
 def test_the_command_line_checks_a_drafted_issue_and_writes_it_as_github_takes_it(trail, tmp_path):
@@ -885,3 +890,96 @@ def test_the_command_line_reports_the_reviews_risk_and_whether_it_passes(trail, 
     assert printed["risk"] == "low" and printed["asked"] == "yes" and printed["passes"] is True
     assert printed["lacks"] == []
     assert "#### What changed" in out.read_text(encoding="utf-8")
+
+
+# --- the visual check of a page ---------------------------------------------------------------------
+# A change to a page is judged by how the page looks, not by parsing its stylesheet: the session
+# screenshots it in light, dark and mobile views and measures the colours the browser computes, and the
+# Reviewer opens every screenshot before it approves (issue #8, 12 December 2026).
+
+UI_NUMSTAT = "3\t1\tcontrol_room/index.html\n30\t2\tcontrol_room/test_server.py\n"
+BLIND_REVIEW = REVIEW.replace("Visual check: passed\n", "")  # a page change reviewed without its screenshots
+
+
+@pytest.mark.parametrize("paths, pages", [
+    (["control_room/index.html"], ["control_room"]),
+    (["control_room/server.py", "control_room/guide.py"], ["control_room"]),
+    (["control_room/test_server.py", "control_room/README.md"], []),
+    (["docs/factory/README.md", "docs/stress-engine-code-flow.html"], ["docs/stress-engine-code-flow.html"]),
+    (["docs/spec/x.html", "src/stress/cli.py", "notebooks/nbtools.py"], []),
+    (["control_room/index.html", "docs/a.html", "docs/b/c.HTML"], ["control_room", "docs/a.html", "docs/b/c.HTML"]),
+], ids=["room-page", "room-code", "room-tests-and-notes", "docs-page", "no-page", "several"])
+def test_a_change_to_a_page_is_a_ui_change(trail, paths, pages):
+    assert trail.ui_pages(paths) == pages
+
+
+def test_a_review_gives_its_visual_check(trail):
+    assert trail.visual(REVIEW) == "passed"
+    assert trail.visual("Visual check: **failed**, the title is cut off on mobile") == "failed"
+    assert trail.visual("- `Visual check:` not needed") == "not needed"
+    assert trail.visual(BLIND_REVIEW) == "" and trail.visual("Visual check: fine") == ""
+
+
+@pytest.mark.parametrize("report, ui, passes", [
+    (REVIEW, True, True),
+    (BLIND_REVIEW, True, False),
+    (REVIEW.replace("Visual check: passed", "Visual check: failed"), True, False),
+    (REVIEW.replace("Visual check: passed", "Visual check: not needed"), True, False),
+    (BLIND_REVIEW, False, True),
+], ids=["ui-passed", "ui-no-line", "ui-failed", "ui-not-needed", "no-ui"])
+def test_a_ui_change_passes_only_when_the_reviewer_saw_it_pass(trail, report, ui, passes):
+    assert trail.passes(report, ui=ui) is passes
+    assert ("the Visual check line" in trail.lacks(report, ui=ui)) is (ui and not trail.visual(report))
+
+
+def test_the_command_line_holds_a_ui_change_to_the_visual_check(trail, tmp_path):
+    numstat = tmp_path / "numstat.txt"
+    numstat.write_text(UI_NUMSTAT, encoding="utf-8")
+    command = [sys.executable, "-I", str(TRAIL), "comment", "--role", "change-reviewer", "--agent-id", "v1",
+               "--issue", "12", "--sha", "abc1234def", "--numstat", str(numstat), "--projects", "",
+               "--out", str(tmp_path / "review.md")]
+    for agent, report, passes in (("v1", BLIND_REVIEW, False), ("v2", REVIEW, True)):
+        command[command.index("--projects") + 1] = str(write_transcript(tmp_path, agent, "change-reviewer",
+                                                                        reviewer_records(report)))
+        command[command.index("--agent-id") + 1] = agent
+        result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=False)
+        assert result.returncode == 0, result.stderr
+        printed = json.loads(result.stdout)
+        assert printed["passes"] is passes and printed["visual"] == trail.visual(report)
+        assert printed["ui"] == ["control_room"]
+        assert ("the Visual check line" in printed["lacks"]) is not passes
+
+
+def test_the_summary_shows_the_visual_check_of_a_ui_change(trail, tmp_path):
+    projects = write_transcript(tmp_path, "v3", "change-reviewer", reviewer_records(REVIEW))
+    transcript = trail.read_transcript(trail.find_transcript("v3", projects))
+    body = trail.summary(transcript, issue=12, pr=7, round=1, sha="h1", link="x", changed=trail.diff_size(UI_NUMSTAT))
+    assert "| Visual check | passed |" in body
+    body = trail.summary(transcript, issue=12, pr=7, round=1, sha="h1", link="x",
+                         changed=trail.diff_size("1\t1\tsrc/stress/cli.py\n"))
+    assert "Visual check" not in body
+    projects = write_transcript(tmp_path, "v4", "change-reviewer", reviewer_records(BLIND_REVIEW))
+    with pytest.raises(trail.Incomplete, match="Visual check"):
+        trail.summary(trail.read_transcript(trail.find_transcript("v4", projects)), issue=12, pr=7, round=1,
+                      sha="h1", link="x", changed=trail.diff_size(UI_NUMSTAT))
+
+
+def test_the_reviewer_opens_every_screenshot_before_it_approves(trail):
+    text = (AGENTS / "change-reviewer.md").read_text(encoding="utf-8")
+    assert f"Visual check: {' | '.join(trail.VISUAL)}" in text
+    assert "Read every screenshot" in text and "checks.md" in text
+    assert "approve a page change only with `passed`" in text
+
+
+def test_the_builder_proves_a_look_by_the_visual_check_not_by_parsing_css():
+    for name in ("builder.md", "planner.md"):
+        assert "never by parsing the stylesheet" in (AGENTS / name).read_text(encoding="utf-8"), name
+
+
+def test_the_factory_makes_the_visual_evidence_before_the_review():
+    skill = (ROOT / ".claude" / "skills" / "factory" / "SKILL.md").read_text(encoding="utf-8")
+    command = "uv run --script .claude/skills/factory/visual.py"
+    assert f"`{command} --root $W --out $C/visual" in skill
+    review = skill.split("\n## review\n", 1)[1].split("\n## ", 1)[0]
+    assert review.index("visual.py") < review.index("Call the `change-reviewer` agent")
+    assert "Visual evidence: `<C>/visual`" in review
