@@ -122,13 +122,13 @@ The same as build, with the next round and the Reviewer's last report in `$C/rev
 
 ## ready
 
-Once per head: if the pull request has no Orchestrator note whose marker carries this head (`sha=<head>`), post one with `$T note --sha <head>`: the verdict and round, the results line, and "Ready to merge: the gate and factory-review must be green." Tell the user the link.
+Once per head: if the pull request has no Orchestrator note whose marker carries this head (`sha=<head>`), post one with `$T note --sha <head>`: the verdict and round, the results line, the risk, and "Ready to merge: the gate and factory-review must be green." If the step's reason names the risk (high, or none given), add "Risk high: the owner reviews it and merges it by hand.", or for no risk "No risk given: the owner reviews it and merges it by hand." Tell the user the link.
 
 ## merge
 
 Only with approvals automatic. Every check must hold; if one fails, post a note naming it, add `needs-human`, stop.
 
-1. The Reviewer's last report says `APPROVE`, `Did what was asked: yes` and `Results moved: none` or `as planned`, and its summary is on the issue.
+1. The Reviewer's last report says `APPROVE`, `Did what was asked: yes`, `Risk:` low or medium and `Results moved: none` or `as planned`, and its summary is on the issue. A high-risk change is never merged automatically: `next` gives `ready` for it, and the owner reviews and merges it.
 2. `$T paths` on `cd $W && git diff --name-only origin/main...HEAD` gives no `guarded` and no `gate_rules` file: a change to `.claude/`, `.github/`, the git hooks, a `CLAUDE.md`, `docs/spec/` or an input set, or to the gate's own rules (`pyproject.toml`, `uv.lock`, `tests/ci_gate.py`, `tests/traceability.py`, `tests/conftest.py`, `tests/controls/`), is never merged automatically.
 3. `git fetch origin` and `cd $W && git merge-base --is-ancestor origin/main HEAD`: main has not moved since the review.
 4. CI's `gate` passed on the head: `gh run list --branch factory/issue-N --event pull_request --json databaseId,headSha,status,conclusion` until a run for the head appears, then `gh run watch <id> --exit-status --interval 60` **in the background**.

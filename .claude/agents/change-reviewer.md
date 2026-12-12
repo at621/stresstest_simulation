@@ -49,7 +49,7 @@ Judge two more things for the owner, and give each on a line of its own under th
 - **Risk:** how dangerous the change is: what it could break if it were wrong, judged from what it touches and how well its tests cover it, not from whether you found it wrong.
   - **low**: it cannot move a result or stop a run: documents, the control room's wording or look, tests alone, or tooling the engine never imports.
   - **medium**: it changes engine code, the gate or the factory, but results reproduce or moved only as planned, and tests cover what changed.
-  - **high**: it moves results, or changes an input set, a formula, a control, the guard hooks or the protected-path rules, or code its tests cover only thinly.
+  - **high**: it moves results, or changes an input set, a formula, a control, the guard hooks or the protected-path rules, or code its tests cover only thinly. The owner always reviews and merges a high-risk change by hand, even with approvals automatic.
 - **Did what was asked:** `yes` when the change does everything the request asks, `partly` when it leaves some of it undone, `no` when it does not do it. Approve only with `yes`.
 
 ## Factory mode

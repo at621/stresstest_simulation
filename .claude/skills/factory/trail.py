@@ -62,6 +62,7 @@ FORM_FIELDS = ("What", "Why", "Kind", "Results", "IDs", "Done when", "Out of sco
 # The Reviewer's two lines for the owner, in .claude/agents/change-reviewer.md: how dangerous the change
 # is, and whether it does what the issue asked.
 RISKS = ("low", "medium", "high")
+AUTOMATIC_RISKS = ("low", "medium")  # a high-risk change, or one with no risk given, is merged by the owner
 ASKED = ("yes", "partly", "no")
 STOP_SORTS = {"needs-owner", "local-only"}
 STOP_LABELS = ("needs-owner", "needs-human")
@@ -347,9 +348,9 @@ def size_table(changed: list[Changed], root: str | None = None, most: int = 200)
 
 
 def marker(role: str, issue: int | str, round: int | str, sha: str = "", verdict: str = "",
-           sort: str = "") -> str:
+           sort: str = "", risk: str = "") -> str:
     return (f"<!-- factory:role={role} issue={issue} round={round} sha={sha} "
-            f"verdict={verdict.replace(' ', '_')} sort={sort} -->")
+            f"verdict={verdict.replace(' ', '_')} sort={sort} risk={risk} -->")
 
 
 def markers(text: str) -> list[dict]:
@@ -357,7 +358,8 @@ def markers(text: str) -> list[dict]:
     for body in MARKER.findall(text or ""):
         values = dict(part.split("=", 1) for part in body.split() if "=" in part)
         values["verdict"] = values.get("verdict", "").replace("_", " ")
-        found.append({key: values.get(key, "") for key in ("role", "issue", "round", "sha", "verdict", "sort")})
+        found.append({key: values.get(key, "") for key in ("role", "issue", "round", "sha", "verdict", "sort",
+                                                         "risk")})
     return found
 
 
@@ -392,9 +394,10 @@ def comment(role: str, transcript: Transcript, *, issue: int | str, round: int |
         title += f" · head {sha[:7]}"
     report = mask(transcript.report, root)
     found = verdict(report) if role == "change-reviewer" else ""
+    judged = risk(report) if role == "change-reviewer" else ""
     sort = field(report, "SORT").lower() if role == "planner" else ""
     tail = (f"\n\n<sub>Agent <code>{transcript.agent_id}</code> · model read from its transcript · "
-            f"{duration(transcript.seconds)}</sub>\n\n{marker(role, issue, round, sha, found, sort)}\n")
+            f"{duration(transcript.seconds)}</sub>\n\n{marker(role, issue, round, sha, found, sort, judged)}\n")
     rows = action_rows(transcript.calls, root)
     counts = {}
     for name, _ in transcript.calls:
@@ -447,7 +450,7 @@ def summary(transcript: Transcript, *, issue: int | str, pr: int | str, round: i
                 f"#### What changed, as git counts it\n\n{size_table(changed, root)}\n\nThe full review, with "
                 f"its findings, grounds and action log: {link}\n\n<sub>Taken word for word from the report of "
                 f"agent <code>{transcript.agent_id}</code>; the files and rows are git's.</sub>\n\n"
-                f"{marker('review-summary', issue, round, sha, found)}\n")
+                f"{marker('review-summary', issue, round, sha, found, risk=risk(report))}\n")
 
     said, checked = section(report, "Summary"), section(report, "Against the request")
     body = build(said, checked)
@@ -606,7 +609,13 @@ def next_step(issue: dict, pr: dict | None, owner: str, auto: bool = False) -> t
         return "review", f"head {head[:7]} has no review yet"
     if current[-1]["verdict"] == "APPROVE":
         auto = auto or "auto" in labels or automatic(parse_issue(issue.get("body", "")))
-        return ("merge", "the head is approved") if auto else ("ready", "the head is approved: merge it on GitHub")
+        if not auto:
+            return "ready", "the head is approved: merge it on GitHub"
+        if current[-1]["risk"] not in AUTOMATIC_RISKS:  # the owner reviews and merges it by hand
+            judged = f"the Reviewer judged the risk {current[-1]['risk']}" if current[-1]["risk"] \
+                else "the Reviewer gave no risk"
+            return "ready", f"the head is approved, but {judged}: review it and merge it on GitHub"
+        return "merge", "the head is approved"
     if sum(mark["verdict"] == "CHANGES REQUESTED" for mark in reviews) > MAX_CHANGE_ROUNDS:
         return "stop", "needs-human: two rounds of changes did not settle the review"
     return "fix", f"the review of head {head[:7]} requested changes"
