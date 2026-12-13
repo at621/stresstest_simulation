@@ -24,6 +24,7 @@
     font-family: "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
     -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .wrap { overflow: auto; padding: 24px; }
+  body.bare { background: #fff; } body.bare .wrap { padding: 0; } body.bare .sheet { box-shadow: none; }
   .sheet { position: relative; width: 1587px; height: 1122px; margin: 0 auto; background: #fff;
     box-shadow: 0 2px 12px rgba(0,0,0,.12); overflow: hidden; }
   @media print {
@@ -159,7 +160,7 @@
   <div class="n"      id="wt"      style="left:530px;top:300px;width:160px;height:76px"><b>Prepare</b>A worktree on <code>factory/issue-N</code> from <code>origin/main</code>. Checks the issue has every field</div>
   <div class="n opus" id="planner" style="left:530px;top:404px;width:160px;height:96px"><b>Planner<span class="badge">Opus 5.5</span></b>Reads only. Sorts the change as small, major, local-only or needs-owner. Gives the scope, files, tests to write first, results expected to move, questions</div>
 
-  <div class="n dec"  id="sort"    style="left:725px;top:296px;width:140px;height:84px">Small or major?</div>
+  <div class="n dec"  id="sort"    style="left:725px;top:296px;width:140px;height:84px">Sorted small or major?</div>
   <div class="n stop" id="stop1"   style="left:730px;top:246px;width:130px;height:32px">needs-owner: stops</div>
   <div class="n dec"  id="auto"    style="left:895px;top:296px;width:140px;height:84px">Approvals automatic?</div>
   <div class="n you"  id="approve" style="left:885px;top:142px;width:160px;height:86px"><b>Approve the plan</b>Read the plan comment, add the label <code>build</code>, run <code>/factory N</code> again. Or comment, and it plans again</div>
@@ -168,8 +169,9 @@
   <div class="n son"  id="builder" style="left:1075px;top:404px;width:160px;height:96px"><b>Builder<span class="badge">Sonnet 5.5</span></b>Edits only its worktree. Tests first, seen failing, then the code. Runs the checks and compares a run with the base run</div>
   <div class="n con"  id="conB1"   style="left:1028px;top:458px;width:24px;height:24px">B</div>
   <div class="cap" style="left:1006px;top:486px;width:70px;text-align:center">from review</div>
-  <div class="n"      id="commit"  style="left:1270px;top:322px;width:160px;height:64px"><b>Check and commit</b>Edits inside the worktree, no guardrail file. The pre-commit hook runs the full gate, ~7 min</div>
+  <div class="n"      id="commit"  style="left:1262px;top:322px;width:176px;height:70px"><b>Check and commit</b>Edits inside the worktree, no guardrail file. The commit hook runs the gate, full tests unless small</div>
   <div class="n dec"  id="gate"    style="left:1285px;top:240px;width:130px;height:60px">Gate passed?</div>
+  <div class="n stop" id="stop3"   style="left:1290px;top:172px;width:120px;height:30px">needs-human: stops</div>
   <div class="n"      id="push"    style="left:1450px;top:240px;width:101px;height:64px"><b>Push</b>and open the pull request</div>
   <div class="n con"  id="conA1"   style="left:1516px;top:340px;width:24px;height:24px">A</div>
   <div class="cap" style="left:1494px;top:368px;width:70px;text-align:center">to review</div>
@@ -192,8 +194,10 @@
   <div class="n opus" id="reviewer" style="left:415px;top:849px;width:200px;height:82px"><b>Reviewer<span class="badge">Opus 5.5</span></b><code>change-reviewer</code>, reads only. Opens every screenshot and compares the runs. APPROVE or CHANGES REQUESTED, with the risk</div>
   <div class="n"      id="post"    style="left:650px;top:730px;width:170px;height:102px"><b>Post the verdict</b>The Reviewer's comment and the status <code>factory-review</code> on the pull request, and a short summary on the issue</div>
   <div class="n dec"  id="pass"    style="left:860px;top:739px;width:140px;height:84px">Approved?</div>
-  <div class="n con"  id="conB2"   style="left:918px;top:878px;width:24px;height:24px">B</div>
-  <div class="cap" style="left:950px;top:879px;width:210px">back to the Builder: two rounds at most,<br>then the label <b>needs-human</b> stops it</div>
+  <div class="n dec"  id="third"   style="left:880px;top:860px;width:100px;height:60px">Third time?</div>
+  <div class="n stop" id="stop2"   style="left:1010px;top:875px;width:130px;height:30px">needs-human: stops</div>
+  <div class="n con"  id="conB2"   style="left:838px;top:878px;width:24px;height:24px">B</div>
+  <div class="cap" style="left:805px;top:862px;width:70px;text-align:center">to the Builder</div>
 
   <div class="n gh"   id="pr2"     style="left:205px;top:948px;width:490px;height:58px"><b>Pull request</b>The evidence comment, the Reviewer's comment and the status <code>factory-review</code>. CI runs the check <code>gate</code> on Linux: the O1 check, ruff, the import rules, all tests, the control room's tests</div>
   <div class="n gh"   id="issue2"  style="left:715px;top:948px;width:150px;height:58px"><b>Issue #N</b>the short summary, with links to every report</div>
@@ -214,7 +218,7 @@
 
   <div class="foot">
     <div><b class="t">It merges by itself only when</b>you chose automatic approvals, and the Reviewer approves, finds it did what was asked, and judges the risk low or medium with results moved only as planned. CI's <code>gate</code> must be green, <code>main</code> unmoved since the review, and no guardrail or gate rule changed.</div>
-    <div><b class="t">Guardrails</b>The Builder writes code and tests only inside its worktree, and the session checks that after every round. The agents never run <code>gh</code>, and of git only commands that read: the session alone commits, pushes and posts. Nobody edits <code>docs/spec/</code>, <code>inputs/&lt;hash&gt;/</code> or <code>runs/&lt;run_id&gt;/</code>. Every commit passes the full gate.</div>
+    <div><b class="t">Guardrails</b>The Builder writes code and tests only inside its worktree, checked after every round. The agents never run <code>gh</code>, and of git only commands that read: the session alone commits, pushes and posts. Nobody edits <code>docs/spec/</code>, <code>inputs/&lt;hash&gt;/</code> or <code>runs/&lt;run_id&gt;/</code>. Every commit passes the gate, with the full tests unless small.</div>
     <div><b class="t">No model reviews code it wrote</b>The Planner and the Reviewer run on Opus 5.5, the Builder on Sonnet 5.5. Each comment is built from the agent's own transcript, word for word, and is refused if the transcript shows another model.</div>
     <div><b class="t">Stays with you</b>A new input set (sort local-only), a change to <code>.claude/</code>, <code>.github/</code>, the git hooks or a <code>CLAUDE.md</code>: use <code>/improve</code>. A high-risk change is always merged by you. The labels <b>needs-owner</b> and <b>needs-human</b> stop a run until you act.</div>
   </div>
@@ -223,6 +227,7 @@
 
 <script>
 (function () {
+  if (location.hash === '#png') document.body.classList.add('bare');
   const svg = document.getElementById('edges');
   const sheet = document.getElementById('sheet');
   const NS = 'http://www.w3.org/2000/svg';
@@ -297,7 +302,7 @@
   E('wt', 'b', 'planner', 't');
   E('planner', 'b', 'issue', 'r', { kind: 'post', a1: 610, a2: 548, t: 'plan comment', lx: 545, ly: 548 });
   E('planner', 'r', 'sort', 'b', { t: 'the plan', lx: 742, ly: 452 });
-  E('sort', 't', 'stop1', 'b', { t: 'no', lx: 801, ly: 287, la: 'l' });
+  E('sort', 't', 'stop1', 'b', { t: 'no: local-only or needs-owner', lx: 801, ly: 287, la: 'l' });
   E('sort', 'r', 'auto', 'l', { t: 'yes', lx: 880, ly: 327 });
   E('auto', 't', 'approve', 'b', { t: 'no', lx: 971, ly: 262, la: 'l' });
   E('auto', 'r', 'baserun', 'l', { t: 'yes', lx: 1055, ly: 327 });
@@ -307,6 +312,7 @@
   E('builder', 'r', 'commit', 'b', { a1: 452, t: 'its report', lx: 1292, ly: 452 });
   E('commit', 't', 'gate', 'b');
   E('gate', 'l', 'builder', 'r', { kind: 'back', a2: 430, pts: [[1255, 270], [1255, 430]], t: 'no: the Builder fixes, once', lx: 1281, ly: 256, la: 'r' });
+  E('gate', 't', 'stop3', 'b', { t: 'no, a second time', lx: 1356, ly: 221, la: 'l' });
   E('gate', 'r', 'push', 'l', { a2: 270, t: 'yes', lx: 1432, ly: 259 });
   E('push', 'b', 'pr1', 't', { kind: 'post', a1: 1475, a2: 1475, t: 'opens', lx: 1481, ly: 470, la: 'l' });
   E('push', 'b', 'conA1', 't', { a1: 1528, a2: 1528 });
@@ -320,7 +326,9 @@
   E('post', 'b', 'pr2', 't', { kind: 'post', a1: 675, a2: 675, t: 'review, status', lx: 681, ly: 905, la: 'l' });
   E('post', 'b', 'issue2', 't', { kind: 'post', a1: 790, a2: 790, t: 'summary', lx: 796, ly: 905, la: 'l' });
   E('post', 'r', 'pass', 'l', { a1: 781 });
-  E('pass', 'b', 'conB2', 't', { kind: 'back', t: 'CHANGES REQUESTED', lx: 936, ly: 851, la: 'l' });
+  E('pass', 'b', 'third', 't', { kind: 'back', t: 'CHANGES REQUESTED', lx: 936, ly: 842, la: 'l' });
+  E('third', 'l', 'conB2', 'r', { kind: 'back', t: 'no', lx: 871, ly: 880 });
+  E('third', 'r', 'stop2', 'l', { t: 'yes', lx: 995, ly: 880 });
   E('pass', 'r', 'merge', 'l', { t: 'yes', lx: 1020, ly: 772 });
   E('merge', 't', 'youmerge', 'l', { t: 'no: manual, high risk or a guardrail', lx: 1121, ly: 698, la: 'l' });
   E('merge', 'r', 'sesmerge', 'l', { t: 'yes', lx: 1207, ly: 772 });
