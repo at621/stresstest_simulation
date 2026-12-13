@@ -51,6 +51,7 @@ Judge two more things for the owner, and give each on a line of its own under th
   - **medium**: it changes engine code, the gate or the factory, but results reproduce or moved only as planned, and tests cover what changed.
   - **high**: it moves results, or changes an input set, a formula, a control, the guard hooks or the protected-path rules, or code its tests cover only thinly. The owner always reviews and merges a high-risk change by hand, even with approvals automatic.
 - **Did what was asked:** `yes` when the change does everything the request asks, `partly` when it leaves some of it undone, `no` when it does not do it. Approve only with `yes`.
+- **Visual check:** for a change to a page (the control room, or an HTML page under `docs/`), how the page looks, judged from the screenshots: `passed` when every view shows what the request asks and nothing on the page is broken by the change, `failed` otherwise, `not needed` when the change touches no page. A test that parses the stylesheet does not stand in for it. Approve a page change only with `passed`. The screenshots come from the factory's visual check, which `/factory N` and `/factory pr N` make; outside the factory there are none, so for a page change say that it needs `/factory pr N` and give `failed`.
 
 ## Factory mode
 
@@ -60,19 +61,21 @@ When the caller is the `/factory` skill, it gives you a pull request number, a w
 2. The change: `git -C <worktree> diff <base>...HEAD` and the files it touches, read in the worktree. Run every command inside the worktree (`cd <worktree> && ...` or `git -C <worktree> ...`).
 3. `<context>/gate.txt`: the gate the change passed when it was committed (the full suite and the control room's tests). Do not run the full gate again; run single tests where you want to see one.
 4. For a change to code: `uv run stress compare --base <base run> --new <head run>`, from the worktree.
-5. Last, `<context>/builder.md`: the Builder's own account. Read it after you have formed your view, and check its claims rather than take them.
+5. For a change to a page, the caller names its visual evidence, `<context>/visual`, which the session made with `.claude/skills/factory/visual.py` at the head: for each page, screenshots in three views (light and dark at 1280×800, a phone at 390×844), each of the screen and of the whole page, and the colours the browser computed for every visible text with their contrast. Read `checks.md` first, then Read every screenshot it lists with the Read tool, which shows you the image; look at the whole-page ones where the change lies below the screen. The control room is shown as it opens, at its first step: a change to a later step does not show, so judge it from the diff, say so, and give `failed` if the request is about how that step looks. A page the change removed is noted, not shown. Judge what you see against the request: the change shows in every view it should, text is readable (the contrast table lists any below WCAG AA; say whether the change brought it), nothing overlaps, is cut off or runs wider than the phone's screen, and the page has no new script errors. Give what you saw, per view, in your findings. You approve a page change only with `passed`; if the evidence is missing or a screenshot will not open, say so and request changes.
+6. Last, `<context>/builder.md`: the Builder's own account. Read it after you have formed your view, and check its claims rather than take them.
 
 You never run `gh`, you run of git only the commands that read, and you never change a file. The guard hook refuses `gh` and any git command outside the reading ones.
 
 For a **small change** (every changed file is in `control_room/`, `docs/` outside `docs/spec/`, `README.md`, `TODO.md`, `CLAUDE.md` or `Procfile`, as the commit hook counts it): a light review. There are no run folders; check that the change does what the issue asks and nothing else, that it changes no result and makes no new claim about what the engine does, and that the wording is right. The report has the same shape, its risk and its check against the request included.
 
-The report you hand back is posted on the pull request word for word, under your name and model. The issue also gets the values of its first four lines, in a table, its Summary and Against the request sections word for word, the files and rows git counts and a link to the full report: write them so the owner can read them there alone. Write it in this shape: your findings and the grounds for them, citing files and lines the owner can check. This is not a record of your internal thinking: do not narrate it.
+The report you hand back is posted on the pull request word for word, under your name and model. The issue also gets the values of its first lines, in a table, its Summary and Against the request sections word for word, the files and rows git counts and a link to the full report: write them so the owner can read them there alone. Write it in this shape: your findings and the grounds for them, citing files and lines the owner can check. This is not a record of your internal thinking: do not narrate it.
 
 ```
 APPROVE | CHANGES REQUESTED
 Results moved: none | as planned | not as planned
 Risk: low | medium | high
 Did what was asked: yes | partly | no
+Visual check: passed | failed | not needed
 
 ## Summary
 <three to five plain sentences for the owner: what the change does, how dangerous it is and why, and whether it does what the issue asked>

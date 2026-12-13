@@ -14,12 +14,12 @@ The orchestrator's exact steps are in [`.claude/skills/factory/SKILL.md`](../../
    - Either way the issue has What, Why, Kind, Results, IDs, Done when, Out of scope and Approvals. It holds one change, and "Done when" is a check a machine can run.
 2. **The plan** appears on the issue as the Planner's comment.
 3. **Approve** by adding the label `build` to the issue, then run `/factory N` again. To change the plan instead, comment on the issue and run `/factory N`: the Planner plans again with your comment.
-4. The Builder builds on the branch `factory/issue-N`, the session opens the pull request, and the Reviewer's verdict appears on it with the status `factory-review`. The issue gets the Reviewer's summary: its verdict, how risky the change is (low, medium or high), whether it did what was asked, whether results moved, a line for each point of Done when and Out of scope, the files and rows git counts, and a link to the full review. On CHANGES REQUESTED the Builder fixes and the Reviewer looks again, twice at most; then the label `needs-human` stops it.
+4. The Builder builds on the branch `factory/issue-N`, the session opens the pull request, and the Reviewer's verdict appears on it with the status `factory-review`. The issue gets the Reviewer's summary: its verdict, how risky the change is (low, medium or high), whether it did what was asked, whether results moved, a line for each point of Done when and Out of scope, the files and rows git counts, and a link to the full review. For a change to a page (the control room, or an HTML page under `docs/`), the session first screenshots it in light, dark and mobile views and measures the colours the browser computes; the Reviewer opens every screenshot before it judges, and the measured table is posted on the pull request ([visual check](#the-visual-check)). On CHANGES REQUESTED the Builder fixes and the Reviewer looks again, twice at most; then the label `needs-human` stops it.
 5. **Merge** the pull request on GitHub once `gate` and `factory-review` are green.
 
 **Automatic approvals.** Choose "Automatic" under Approvals in the form, or run `/factory N --auto`. The session then approves the plan and merges the pull request itself, but only when the plan has no questions and is small or major, the CI gate is green, the Reviewer approves, finds that the change did what was asked and judges its risk low or medium, results moved only as planned, `main` has not moved since the review, and no guardrail changed: a change to `.claude/`, `.github/`, the git hooks, a `CLAUDE.md`, `docs/spec/` or an input set, or to the gate's own rules (`pyproject.toml`, `uv.lock`, `tests/ci_gate.py`, `tests/traceability.py`, `tests/conftest.py`, `tests/controls/`), is always merged by you.
 
-The project's settings let the factory's `gh` and git commands run without asking. They do not cover `uv sync`, `mkdir` or the Builder's checks (`uv run pytest`, `ruff`, `lint-imports`), which run code the Builder wrote. So if your session's permission mode asks before running commands, an automatic run can still stop at a prompt. Whether to allow those too is your decision ([TODO](../../TODO.md)).
+The project's settings let the factory's `gh` and git commands run without asking. They do not cover `uv sync`, `mkdir`, the visual check (`uv run --script .claude/skills/factory/visual.py`) or the Builder's checks (`uv run pytest`, `ruff`, `lint-imports`), which run code the Builder wrote. So if your session's permission mode asks before running commands, an automatic run can still stop at a prompt. Whether to allow those too is your decision ([TODO](../../TODO.md)).
 
 **Any other pull request**, such as one from `/improve`: `/factory pr N` gives it the same review and status, so protected `main` accepts it. A small change gets a light review, without runs.
 
@@ -32,10 +32,26 @@ The project's settings let the factory's `gh` and git commands run without askin
 | Approve | You, or the session if automatic | | The label `build` |
 | Build | `builder` (`.claude/agents/builder.md`): edits and runs only in its worktree | Sonnet 5.5 | Commits on `factory/issue-N` and the pull request, whose description is its report: the failing tests before the fix, what it built, the checks, the effect on results |
 | Gate | The pre-commit hook on each commit, then CI | | The check `gate` |
-| Review | `change-reviewer` (`.claude/agents/change-reviewer.md`, factory mode): reads only | Opus 5.5 | A comment starting APPROVE or CHANGES REQUESTED, with the risk, whether it did what was asked, its findings and their grounds, and the files and rows changed; its summary on the issue; the status `factory-review` |
+| Visual check | The session, for a change to a page (`visual.py`) | | A comment with the colours and contrast the browser measured in each view; the screenshots stay in `C:/tmp/factory/issue-N/context/visual/` |
+| Review | `change-reviewer` (`.claude/agents/change-reviewer.md`, factory mode): reads only | Opus 5.5 | A comment starting APPROVE or CHANGES REQUESTED, with the risk, whether it did what was asked, for a page its visual check, its findings and their grounds, and the files and rows changed; its summary on the issue; the status `factory-review` |
 | Merge | You, or the session if automatic | | A merge commit on `main`; the issue closes |
 
-The session itself, the orchestrator, writes no code. It moves the issue between the agents, makes the base and head engine runs the Reviewer compares, commits and pushes what the Builder leaves, and posts every comment.
+The session itself, the orchestrator, writes no code. It moves the issue between the agents, makes the base and head engine runs the Reviewer compares and the screenshots of a changed page, commits and pushes what the Builder leaves, and posts every comment.
+
+## The visual check
+
+A change to how a page looks is proven by looking at the page, not by tests that parse its stylesheet (A49). `trail.py paths` lists the pages a change touches: `control_room` for any file in `control_room/` but its tests and README, and each changed HTML file under `docs/` outside `docs/spec/`. Before the review, the session runs
+
+```
+uv run --script .claude/skills/factory/visual.py --root <worktree> --out <context>/visual --page control_room
+```
+
+- **What it makes:** for each page, three views: light and dark at 1280×800, and a 390×844 phone in light. Each view gives a screenshot of the screen and one of the whole page. For every visible text it records the colour and background the browser computed and their WCAG contrast, and it notes a page wider than the screen and the page's script errors. `checks.json` holds it all; `checks.md`, the summary, is posted on the pull request.
+- **What it needs:** uv and an installed Edge or Chrome. uv fetches Playwright the first time, from the dependency the script names itself; the project's environment and `uv.lock` do not change, and no browser is downloaded. For the control room it starts that worktree's own room on a free port and stops it afterwards.
+- **What the Reviewer does:** reads `checks.md`, opens every screenshot, and reports `Visual check: passed`, `failed` or `not needed`. A page change passes `factory-review` only with `passed`. The script measures and fails nothing; text below AA is listed for the Reviewer to weigh.
+- **What it does not show:** the control room as it stands after its first step. The room shows one of its four steps at a time, and the check sees the page as it opens, so a change to the run or outcomes steps does not appear; the Reviewer judges such a change from the diff (TODO). A page the change removed is noted, not shown.
+- **If it cannot run** (exit 5 with its reason: no browser, the room does not start, the browser fails on a page), the session posts its message, adds `needs-human` and stops.
+- The screenshots stay on your machine, in `C:/tmp/factory/issue-N/context/visual/`, and are not posted.
 
 ## What each comment holds
 
@@ -72,7 +88,7 @@ Every comment appears under your GitHub account. A hidden marker at its end, suc
 ## Setup, once
 
 1. Install the [GitHub CLI](https://cli.github.com) and run `gh auth login` (GitHub.com, HTTPS, browser). Restart VS Code so that the session finds `gh`.
-2. Use Claude Code 2.1.290 or later: older versions do not know Opus 5.5. The VS Code extension updates itself; a `claude` on the PATH may be older (`claude update`).
+2. Use Claude Code 2.1.290 or later: older versions do not know Opus 5.5. The visual check needs Edge or Chrome installed; Windows has Edge. The VS Code extension updates itself; a `claude` on the PATH may be older (`claude update`).
 3. `/factory` creates its five labels the first time it runs: `plan`, `build`, `auto`, `needs-owner` and `needs-human`.
 4. Protect `main` and allow only merge commits. See [the runbook](../runbook.md#the-software-factory).
 

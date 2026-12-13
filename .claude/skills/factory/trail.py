@@ -12,15 +12,16 @@ Used by the /factory skill (SKILL.md beside this file). Standard library only; r
   With `--numstat`, the Reviewer's comment also shows the files and rows the change adds and removes,
   counted by git.
 - `summary`: the Reviewer's summary for the issue: its verdict, risk, whether the change did what was
-  asked and whether results moved, its Summary and Against the request sections word for word, the
-  files and rows git counts, and a link to the full review. Refused (exit 4) when the report lacks any of
-  them.
+  asked, whether results moved and, for a change to a page, its visual check; its Summary and Against
+  the request sections word for word, the files and rows git counts, and a link to the full review.
+  Refused (exit 4) when the report lacks any of them.
 - `report`: the agent's report alone, for the next agent to read.
 - `note`: a short comment from the orchestrator itself.
 - `issue`: the issue as text for the agents, and its form fields as JSON.
 - `form`: checks an issue body drafted by `/factory new` against the issue form, before it is filed.
 - `paths`: of the files a pull request changes, those that are guardrails or locked, those that set
-  the gate's own rules, and whether the change is small as the commit hook counts it.
+  the gate's own rules, whether the change is small as the commit hook counts it, and the pages it
+  changes (`ui`), which `visual.py` beside this file screenshots for the Reviewer.
 - `next`: the next step for an issue, from the issue and its pull request as `gh` gives them.
 
 Every comment ends in a hidden marker, `<!-- factory:role=... issue=... round=... sha=... verdict=...
@@ -64,6 +65,8 @@ FORM_FIELDS = ("What", "Why", "Kind", "Results", "IDs", "Done when", "Out of sco
 RISKS = ("low", "medium", "high")
 AUTOMATIC_RISKS = ("low", "medium")  # a high-risk change, or one with no risk given, is merged by the owner
 ASKED = ("yes", "partly", "no")
+# The Reviewer's judgement of a page change, after it has opened every screenshot visual.py made.
+VISUAL = ("passed", "failed", "not needed")
 STOP_SORTS = {"needs-owner", "local-only"}
 STOP_LABELS = ("needs-owner", "needs-human")
 
@@ -86,6 +89,10 @@ GUARDED = re.compile(r"^(?:\.claude/|\.github/|tests/githooks/|docs/spec/|inputs
 GATE_RULES = re.compile(r"^(?:pyproject\.toml$|uv\.lock$|tests/(?:ci_gate|traceability|conftest)\.py$|tests/controls/)")
 # The commit hook's small-change list (tests/githooks/pre-commit).
 SMALL = re.compile(r"^(?:control_room/|docs/(?!spec/)|README\.md$|TODO\.md$|CLAUDE\.md$|Procfile$)")
+# A change to a page: the control room's page or code (its tests and notes aside), or an HTML page under
+# docs/ outside docs/spec/. visual.py screenshots the control room, or opens the HTML file.
+ROOM_PAGE = re.compile(r"^control_room/(?!test_[^/]*\.py$|README\.md$)[^/]+$")
+DOCS_PAGE = re.compile(r"^docs/(?!spec/).+\.html?$", re.IGNORECASE)
 
 
 class WrongModel(Exception):
@@ -300,18 +307,29 @@ def section(report: str, heading: str) -> str:
     return found.group(1).strip() if found else ""
 
 
-def lacks(report: str) -> list[str]:
-    """What a Reviewer's report lacks of the parts the issue's summary quotes."""
+def visual(report: str) -> str:
+    """The Reviewer's judgement of how a changed page looks: passed, failed or not needed; otherwise ""."""
+    value = re.sub(r"[*`_]", "", field(report, "Visual check")).lower().strip()
+    return next((word for word in VISUAL if re.match(rf"{word}(?![\w-])", value)), "")
+
+
+def lacks(report: str, ui: bool = False) -> list[str]:
+    """What a Reviewer's report lacks of the parts the issue's summary quotes; for a change to a page,
+    the Visual check line as well."""
     parts = {"the verdict line": verdict(report), "the Risk line": risk(report),
              "the Did what was asked line": asked(report), "## Summary": section(report, "Summary"),
              "## Against the request": section(report, "Against the request")}
+    if ui:
+        parts["the Visual check line"] = visual(report)
     return [name for name, value in parts.items() if not value]
 
 
-def passes(report: str) -> bool:
+def passes(report: str, ui: bool = False) -> bool:
     """A review the status `factory-review` may mark success: it approves, judges the risk, finds that the
-    change does what was asked, and has every part the issue's summary quotes."""
-    return verdict(report) == "APPROVE" and asked(report) == "yes" and not lacks(report)
+    change does what was asked, and has every part the issue's summary quotes. A change to a page passes
+    only when the Reviewer, having opened its screenshots, finds that the visual check passed."""
+    return (verdict(report) == "APPROVE" and asked(report) == "yes" and not lacks(report, ui)
+            and (not ui or visual(report) == "passed"))
 
 
 def diff_size(numstat: str) -> list[Changed]:
@@ -434,7 +452,8 @@ def summary(transcript: Transcript, *, issue: int | str, pr: int | str, round: i
     as `comment` does, and Incomplete when the report lacks a line or section quoted here."""
     expected = check_agent("change-reviewer", transcript)
     report = mask(transcript.report, root)
-    missing = lacks(report)
+    ui = bool(ui_pages([item.path for item in changed]))
+    missing = lacks(report, ui)
     if missing:
         raise Incomplete(f"the report of transcript {transcript.agent_id} lacks " + ", ".join(missing))
     found = verdict(report)
@@ -442,7 +461,8 @@ def summary(transcript: Transcript, *, issue: int | str, pr: int | str, round: i
              f"| Verdict | **{found}** |\n"
              f"| Did what was asked | {asked(report)} |\n"
              f"| Risk | {risk(report)} |\n"
-             f"| Results moved | {results_moved(report) or 'not given'} |")
+             f"| Results moved | {results_moved(report) or 'not given'} |"
+             + (f"\n| Visual check | {visual(report)} |" if ui else ""))
 
     def build(said: str, checked: str) -> str:
         return (f"### Reviewer's summary · `{expected.model}` · issue #{issue} · pull request #{pr} · "
@@ -564,6 +584,14 @@ def small(paths: list[str]) -> bool:
     return bool(paths) and all(SMALL.search(path.replace("\\", "/")) for path in paths)
 
 
+def ui_pages(paths: list[str]) -> list[str]:
+    """The pages a change touches, as visual.py takes them: `control_room` for the control room, and
+    each changed HTML page under docs/ by its path."""
+    paths = [path.replace("\\", "/") for path in paths]
+    room = ["control_room"] if any(ROOM_PAGE.search(path) for path in paths) else []
+    return room + [path for path in paths if DOCS_PAGE.search(path)]
+
+
 # --- the next step ---------------------------------------------------------------------------------
 
 def login(item: dict) -> str:
@@ -641,7 +669,8 @@ def main(argv: list[str] | None = None) -> int:
     made.add_argument("--root", help="the worktree, so paths in the action log are relative")
     made.add_argument("--projects", help="Claude Code's projects folder (tests)")
     made.add_argument("--session", help="this session's id, for --agent-id latest:<role>")
-    made.add_argument("--numstat", help="git diff --numstat of the change, for the Reviewer's comment")
+    made.add_argument("--numstat", help="git diff --numstat of the change, for the Reviewer's comment and to "
+                      "tell whether it changes a page")
     made.add_argument("--out", required=True)
 
     summed = commands.add_parser("summary", help="the Reviewer's summary for the issue (exit 4 if incomplete)")
@@ -697,9 +726,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     projects = Path(args.projects) if getattr(args, "projects", None) else None
     if args.command == "comment":
+        if args.role == "change-reviewer" and not args.numstat:  # without it a page change would pass unseen
+            print("refused: the Reviewer's comment needs --numstat, to tell whether the change is to a page",
+                  file=sys.stderr)
+            return 4
         transcript = read_transcript(find_transcript(args.agent_id, projects, args.session))
+        changed = diff_size(Path(args.numstat).read_text(encoding="utf-8")) if args.numstat else None
+        pages = ui_pages([item.path for item in changed or []])
         try:
-            changed = diff_size(Path(args.numstat).read_text(encoding="utf-8")) if args.numstat else None
             body = comment(args.role, transcript, issue=args.issue, round=args.round, sha=args.sha, root=args.root,
                            changed=changed)
         except WrongModel as exc:
@@ -710,8 +744,9 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"verdict": verdict(report), "results_moved": results_moved(report),
                           "sort": field(report, "SORT").lower(), "outcome": field(report, "OUTCOME"),
                           "commit": field(report, "COMMIT"), "questions": field(report, "Questions for the owner"),
-                          "risk": risk(report), "asked": asked(report), "passes": passes(report),
-                          "lacks": lacks(report) if args.role == "change-reviewer" else [],
+                          "risk": risk(report), "asked": asked(report), "visual": visual(report), "ui": pages,
+                          "passes": passes(report, bool(pages)),
+                          "lacks": lacks(report, bool(pages)) if args.role == "change-reviewer" else [],
                           "models": sorted(transcript.models),
                           "calls": len(transcript.calls), "characters": len(body),
                           "outside": outside(transcript.calls, args.root) if args.root else []}))
@@ -760,7 +795,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "paths":
         paths = [line.strip() for line in Path(args.files).read_text(encoding="utf-8").splitlines() if line.strip()]
         print(json.dumps({"guarded": guarded(paths), "gate_rules": gate_rules(paths), "small": small(paths),
-                          "files": len(paths)}))
+                          "ui": ui_pages(paths), "files": len(paths)}))
     elif args.command == "next":
         issue = json.loads(Path(args.issue).read_text(encoding="utf-8"))
         pr = json.loads(Path(args.pr).read_text(encoding="utf-8")) if args.pr else None

@@ -57,3 +57,5 @@ SCOPE: <the change in one line>
 ```
 
 Cite `file:line` where it helps. Name each test the Builder must write first and what makes it fail today; name no oracle value, only where it comes from (`docs/spec/oracles/`).
+
+For a change to how a page looks (the control room, or an HTML page under `docs/`), the proof is the factory's visual check, never by parsing the stylesheet: the session screenshots the page in light, dark and mobile views and measures the colours the browser computes, and the Reviewer inspects them. Plan no test that reads CSS with regular expressions; name what the Reviewer must see in the screenshots instead, and tests only for what the page's code does.
