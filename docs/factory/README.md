@@ -2,7 +2,7 @@
 
 A change you file as a GitHub issue is planned, built and reviewed by three Claude Code agents. The Builder runs on a model of its own, so that no model reviews code it wrote. One Claude Code session drives them with `/factory N`, and every agent leaves its plan or findings, the grounds for them, and a log of what it did on the issue or the pull request. You approve the plan and merge on GitHub, or say at the start that approvals are automatic.
 
-The orchestrator's exact steps are in [`.claude/skills/factory/SKILL.md`](../../.claude/skills/factory/SKILL.md).
+The orchestrator's exact steps are in [`.claude/skills/factory/SKILL.md`](../../.claude/skills/factory/SKILL.md). [The flowchart](factory-flowchart.html) shows the whole flow on one A3 landscape page, for screen or print.
 
 ## Using it
 

@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>The software factory: flowchart (A3 landscape)</title>
+<style>
+  @page { size: A3 landscape; margin: 0; }
+  :root {
+    --ink: #1f2937; --ink2: #4b5563; --line: #d8dde4; --band: #f6f7f9;
+    --you: #e7efff; --you-b: #2f5fd0;
+    --ses-b: #4b5563;
+    --opus: #f3edfc; --opus-b: #7a48c9;
+    --son: #e6f5ef; --son-b: #1d7f63;
+    --gh: #eef0f3; --gh-b: #858d99;
+    --dec: #fff6dc; --dec-b: #b07d00;
+    --stop: #fdeaea; --stop-b: #b42318;
+    --term: #1e3a8a;
+    --arrow: #374151; --post: #6b7280; --back: #b45309;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #e9ecf0; color: var(--ink);
+    font-family: "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .wrap { overflow: auto; padding: 24px; }
+  .sheet { position: relative; width: 1587px; height: 1122px; margin: 0 auto; background: #fff;
+    box-shadow: 0 2px 12px rgba(0,0,0,.12); overflow: hidden; }
+  @media print {
+    html, body { background: #fff; }
+    .wrap { padding: 0; overflow: visible; }
+    .sheet { width: 420mm; height: 297mm; box-shadow: none; margin: 0; }
+  }
+
+  /* header */
+  .head { position: absolute; left: 36px; top: 26px; width: 900px; }
+  .head h1 { margin: 0; font-size: 30px; line-height: 36px; letter-spacing: -.3px; }
+  .head p { margin: 6px 0 0; font-size: 13px; line-height: 18px; color: var(--ink2); }
+  .legend { position: absolute; left: 960px; top: 28px; width: 591px; display: grid;
+    grid-template-columns: repeat(4, 1fr); gap: 7px 12px; font-size: 10.5px; color: var(--ink2); }
+  .legend div { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .sw { flex: none; display: inline-block; width: 26px; height: 15px; border: 1.5px solid; border-radius: 4px; }
+  .sw.term { background: var(--term); border-color: var(--term); border-radius: 99px; }
+  .sw.you { background: var(--you); border-color: var(--you-b); }
+  .sw.ses { background: #fff; border-color: var(--ses-b); }
+  .sw.opus { background: var(--opus); border-color: var(--opus-b); }
+  .sw.son { background: var(--son); border-color: var(--son-b); }
+  .sw.gh { background: var(--gh); border-color: var(--gh-b); border-radius: 1px; }
+  .sw.stop { background: var(--stop); border-color: var(--stop-b); border-radius: 99px; }
+  .sw.dec { width: 15px; height: 15px; margin: 0 5px; background: var(--dec); border-color: var(--dec-b);
+    border-radius: 1px; transform: rotate(45deg) scale(.82); }
+  .sw.con { width: 16px; height: 16px; margin: 0 5px; border-radius: 50%; border-color: var(--ink);
+    font: 700 9px/13px sans-serif; text-align: center; color: var(--ink); }
+  .ln { flex: none; width: 30px; height: 0; border-top: 2px solid var(--arrow); position: relative; }
+  .ln::after { content: ""; position: absolute; right: -2px; top: -5px; border: 4px solid transparent; border-left: 7px solid var(--arrow); }
+  .ln.post { border-top: 2px dashed var(--post); } .ln.post::after { border-left-color: var(--post); }
+  .ln.back { border-top-color: var(--back); } .ln.back::after { border-left-color: var(--back); }
+
+  /* bands, lanes, phases */
+  .lane { position: absolute; left: 36px; width: 1515px; border-top: 1px solid var(--line); }
+  .lane.alt { background: var(--band); }
+  .lane .lab { position: absolute; left: 0; top: 0; bottom: 0; width: 112px; padding: 8px 8px 0 10px;
+    border-right: 1px solid var(--line); background: rgba(255,255,255,.55); }
+  .lane .lab b { display: block; font-size: 12.5px; line-height: 15px; }
+  .lane .lab span { display: block; margin-top: 3px; font-size: 9.5px; line-height: 12px; color: var(--ink2); }
+  .band-edge { position: absolute; left: 36px; width: 1515px; border: 1px solid #c3c9d2; border-radius: 6px; pointer-events: none; }
+  .phase { position: absolute; height: 22px; padding-left: 10px; font-size: 11.5px; line-height: 22px; font-weight: 700;
+    letter-spacing: .3px; color: #fff; background: #334155; border-right: 2px solid #fff; }
+  .phase i { font-style: normal; opacity: .65; margin-right: 6px; }
+  .phase.first { border-top-left-radius: 6px; } .phase.last { border-top-right-radius: 6px; border-right: 0; }
+
+  /* nodes */
+  .n { position: absolute; z-index: 2; padding: 6px 8px; border: 1.5px solid var(--ses-b); border-radius: 8px; background: #fff;
+    font-size: 9.5px; line-height: 12.4px; color: var(--ink2); }
+  .n b { display: block; margin-bottom: 2px; font-size: 11.5px; line-height: 14px; color: var(--ink); }
+  .n code, .foot code, .el code { font-family: Consolas, "Cascadia Mono", monospace; font-size: .95em; color: var(--ink); }
+  .n.you { background: var(--you); border-color: var(--you-b); }
+  .n.opus { background: var(--opus); border-color: var(--opus-b); }
+  .n.son { background: var(--son); border-color: var(--son-b); }
+  .n.gh { background: var(--gh); border-color: var(--gh-b); border-radius: 2px; }
+  .badge { display: inline-block; margin-left: 5px; padding: 0 5px; border-radius: 99px; font-size: 9px; line-height: 13px;
+    font-weight: 600; vertical-align: 1px; color: #fff; }
+  .opus .badge { background: var(--opus-b); } .son .badge { background: var(--son-b); }
+  .n.term { display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center;
+    border-radius: 99px; border-color: var(--term); background: var(--term); color: #dbe4ff; padding: 4px 12px; }
+  .n.term b { color: #fff; margin: 0; }
+  .n.stop { display: flex; align-items: center; justify-content: center; text-align: center; border-radius: 99px;
+    background: var(--stop); border-color: var(--stop-b); color: var(--stop-b); font-weight: 700; font-size: 10px; padding: 2px 8px; }
+  .n.dec { border: 0; background: transparent; display: flex; align-items: center; justify-content: center; text-align: center;
+    padding: 0 24px; font-size: 10.5px; line-height: 13px; font-weight: 700; color: var(--ink); }
+  .n.con { border-radius: 50%; border-color: var(--ink); padding: 0; text-align: center; font-size: 11px; line-height: 21px;
+    font-weight: 800; color: var(--ink); }
+  .cap { position: absolute; z-index: 2; font-size: 9px; line-height: 11px; color: var(--ink2); }
+
+  /* edges */
+  svg.edges { position: absolute; left: 0; top: 0; z-index: 1; overflow: visible; }
+  svg.edges > path { fill: none; stroke-width: 1.6; stroke-linejoin: round; }
+  svg.edges .flow { stroke: var(--arrow); }
+  svg.edges .post { stroke: var(--post); stroke-dasharray: 5 3.5; }
+  svg.edges .back { stroke: var(--back); }
+  svg.edges polygon { fill: var(--dec); stroke: var(--dec-b); stroke-width: 1.5; }
+  .el { position: absolute; z-index: 3; padding: 0 3px; border-radius: 3px; background: #fff; font-size: 9.5px; line-height: 12px;
+    color: #374151; white-space: nowrap; }
+  .el.back { color: var(--back); font-weight: 600; }
+  .el.post { color: #4b5563; font-style: italic; }
+
+  /* footer */
+  .foot { position: absolute; left: 36px; top: 1028px; width: 1515px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .foot div { padding: 7px 10px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--band);
+    font-size: 9.5px; line-height: 12.6px; color: var(--ink2); }
+  .foot b { color: var(--ink); }
+  .foot b.t { display: block; margin-bottom: 2px; font-size: 11px; }
+  .n code { white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="sheet" id="sheet">
+
+  <div class="head">
+    <h1>How the software factory works</h1>
+    <p>One change, from your idea to <code>main</code>. One Claude Code session on your PC drives three agents and does all the writing to git and GitHub.
+      GitHub holds the state (labels, comments, the pull request), so a run can stop and pick up again. You act only at the blue steps. Details: <code>docs/factory/README.md</code>.</p>
+  </div>
+
+  <div class="legend">
+    <div><span class="sw term"></span>start or end</div>
+    <div><span class="sw you"></span>you act</div>
+    <div><span class="sw ses"></span>the session acts</div>
+    <div><span class="sw gh"></span>lives on GitHub</div>
+    <div><span class="sw dec"></span>decision</div>
+    <div><span class="sw opus"></span>agent on Opus 5.5</div>
+    <div><span class="sw son"></span>agent on Sonnet 5.5</div>
+    <div><span class="sw stop"></span>stops until you act</div>
+    <div><span class="ln"></span>next step</div>
+    <div><span class="ln post"></span>posts to GitHub</div>
+    <div><span class="ln back"></span>sent back</div>
+    <div><span class="sw con">A</span>continues at</div>
+  </div>
+
+  <!-- ===== Band 1: request, plan, approve, build ===== -->
+  <div class="phase first" style="left:148px;top:108px;width:352px"><i>1</i>REQUEST</div>
+  <div class="phase" style="left:500px;top:108px;width:205px"><i>2</i>PLAN</div>
+  <div class="phase" style="left:705px;top:108px;width:355px"><i>3</i>APPROVE</div>
+  <div class="phase last" style="left:1060px;top:108px;width:491px"><i>4</i>BUILD</div>
+
+  <div class="lane"     style="top:130px;height:106px"><div class="lab"><b>You</b><span>VS Code and github.com</span></div></div>
+  <div class="lane alt" style="top:236px;height:160px"><div class="lab"><b>Claude Code session</b><span>on your PC, run by <code>/factory</code>; the only one that writes to git and GitHub</span></div></div>
+  <div class="lane"     style="top:396px;height:108px"><div class="lab"><b>Agents</b><span>work in the issue's own worktree under <code>C:/tmp/factory/</code></span></div></div>
+  <div class="lane alt" style="top:504px;height:86px"><div class="lab"><b>GitHub</b><span>issue, pull request, CI, protected main</span></div></div>
+  <div class="band-edge" style="top:108px;height:482px"></div>
+
+  <div class="n term" id="start" style="left:165px;top:158px;width:140px;height:50px"><b>/factory new &lsaquo;idea&rsaquo;</b>you, in Claude Code</div>
+  <div class="n dec"  id="file"  style="left:335px;top:142px;width:140px;height:84px">File this issue?</div>
+  <div class="n"      id="draft" style="left:165px;top:262px;width:140px;height:112px"><b>Draft the issue</b>Reads <code>CLAUDE.md</code>, <code>TODO.md</code> and the form; asks you what it cannot find, two rounds at most; checks the draft</div>
+  <div class="n gh"   id="form"  style="left:165px;top:514px;width:140px;height:66px"><b>Or file it yourself</b>with the form &ldquo;Change request&rdquo;, then <code>/factory N</code></div>
+  <div class="n gh"   id="issue" style="left:330px;top:512px;width:150px;height:72px"><b>Issue #N &middot; label plan</b>What, Why, Kind, Results, IDs, Done when, Out of scope, Approvals</div>
+
+  <div class="n"      id="wt"      style="left:530px;top:300px;width:160px;height:76px"><b>Prepare</b>A worktree on <code>factory/issue-N</code> from <code>origin/main</code>; checks the issue has every field</div>
+  <div class="n opus" id="planner" style="left:530px;top:404px;width:160px;height:96px"><b>Planner<span class="badge">Opus 5.5</span></b>Reads only. Sorts the change: small, major, local-only or needs-owner; scope, files, tests to write first, results expected to move, questions</div>
+
+  <div class="n dec"  id="sort"    style="left:725px;top:296px;width:140px;height:84px">Small or major?</div>
+  <div class="n stop" id="stop1"   style="left:730px;top:246px;width:130px;height:32px">needs-owner: stops</div>
+  <div class="n dec"  id="auto"    style="left:895px;top:296px;width:140px;height:84px">Approvals automatic?</div>
+  <div class="n you"  id="approve" style="left:885px;top:142px;width:160px;height:86px"><b>Approve the plan</b>Read the plan comment, add the label <code>build</code>, run <code>/factory N</code> again. Or comment, and it plans again</div>
+
+  <div class="n"      id="baserun" style="left:1075px;top:300px;width:150px;height:76px"><b>Base run</b>The engine at the base, for the Reviewer to compare; skipped for a small change</div>
+  <div class="n son"  id="builder" style="left:1075px;top:404px;width:160px;height:96px"><b>Builder<span class="badge">Sonnet 5.5</span></b>Edits only its worktree: tests first, seen failing, then the code; runs the checks; compares a run with the base run</div>
+  <div class="n con"  id="conB1"   style="left:1028px;top:458px;width:24px;height:24px">B</div>
+  <div class="cap" style="left:1006px;top:486px;width:70px;text-align:center">from review</div>
+  <div class="n"      id="commit"  style="left:1270px;top:322px;width:160px;height:64px"><b>Check and commit</b>Edits inside the worktree, no guardrail file; the pre-commit hook runs the full gate, ~7 min</div>
+  <div class="n dec"  id="gate"    style="left:1285px;top:240px;width:130px;height:60px">Gate passed?</div>
+  <div class="n"      id="push"    style="left:1450px;top:240px;width:101px;height:64px"><b>Push</b>and open the pull request</div>
+  <div class="n con"  id="conA1"   style="left:1516px;top:340px;width:24px;height:24px">A</div>
+  <div class="cap" style="left:1494px;top:368px;width:70px;text-align:center">to review</div>
+  <div class="n gh"   id="pr1"     style="left:1405px;top:512px;width:146px;height:76px"><b>Pull request</b>Closes #N. Its description is the Builder's report. Checks: <code>gate</code>, <code>factory-review</code></div>
+
+  <!-- ===== Band 2: review, merge ===== -->
+  <div class="phase first" style="left:148px;top:604px;width:872px"><i>5</i>REVIEW</div>
+  <div class="phase last"  style="left:1020px;top:604px;width:531px"><i>6</i>MERGE</div>
+
+  <div class="lane"     style="top:626px;height:90px"><div class="lab"><b>You</b><span>VS Code and github.com</span></div></div>
+  <div class="lane alt" style="top:716px;height:130px"><div class="lab"><b>Claude Code session</b><span>on your PC, run by <code>/factory</code></span></div></div>
+  <div class="lane"     style="top:846px;height:88px"><div class="lab"><b>Agents</b><span>work in the issue's own worktree</span></div></div>
+  <div class="lane alt" style="top:934px;height:84px"><div class="lab"><b>GitHub</b><span>issue, pull request, CI, protected main</span></div></div>
+  <div class="band-edge" style="top:604px;height:414px"></div>
+
+  <div class="n con"  id="conA2"   style="left:163px;top:769px;width:24px;height:24px">A</div>
+  <div class="cap" style="left:150px;top:797px;width:50px;text-align:center">from build</div>
+  <div class="n term" id="prN"     style="left:190px;top:647px;width:200px;height:48px"><b>Any other pull request</b><span><code style="color:#fff">/factory pr N</code>: same review, no fix loop</span></div>
+  <div class="n"      id="headrun" style="left:205px;top:730px;width:170px;height:102px"><b>Head run and evidence</b>A run at the head, unless small. For a changed page: screenshots in light, dark and mobile views, and the colours the browser measures</div>
+  <div class="n opus" id="reviewer" style="left:415px;top:852px;width:200px;height:76px"><b>Reviewer<span class="badge">Opus 5.5</span></b><code>change-reviewer</code>, reads only: opens every screenshot, compares the runs; APPROVE or CHANGES REQUESTED, with the risk</div>
+  <div class="n"      id="post"    style="left:650px;top:730px;width:170px;height:102px"><b>Post the verdict</b>The Reviewer's comment and the status <code>factory-review</code> on the pull request; a short summary on the issue</div>
+  <div class="n dec"  id="pass"    style="left:860px;top:739px;width:140px;height:84px">Approved?</div>
+  <div class="n con"  id="conB2"   style="left:918px;top:878px;width:24px;height:24px">B</div>
+  <div class="cap" style="left:950px;top:879px;width:210px">back to the Builder: two rounds at most,<br>then the label <b>needs-human</b> stops it</div>
+
+  <div class="n gh"   id="pr2"     style="left:205px;top:948px;width:490px;height:58px"><b>Pull request</b>The evidence comment, the Reviewer's comment and the status <code>factory-review</code>; CI runs the check <code>gate</code> on Linux: the O1 check, ruff, the import rules, all tests, the control room's tests</div>
+  <div class="n gh"   id="issue2"  style="left:715px;top:948px;width:150px;height:58px"><b>Issue #N</b>the short summary, with links to every report</div>
+
+  <div class="n dec"  id="merge"   style="left:1040px;top:735px;width:150px;height:92px">Merge auto&shy;matically?</div>
+  <div class="n you"  id="youmerge" style="left:1300px;top:638px;width:170px;height:70px"><b>Read and merge</b>on GitHub, once <code>gate</code> and <code>factory-review</code> are green</div>
+  <div class="n"      id="sesmerge" style="left:1225px;top:745px;width:130px;height:72px"><b>The session merges</b>after CI's <code>gate</code> passes on the head</div>
+  <div class="n gh"   id="main"    style="left:1225px;top:948px;width:215px;height:58px"><b>main</b>A merge commit; the issue closes. Protected: a pull request, <code>gate</code> and <code>factory-review</code></div>
+  <div class="n term" id="end"     style="left:1458px;top:957px;width:93px;height:40px"><b>Done</b><span>then <code style="color:#fff">git pull</code></span></div>
+
+  <svg class="edges" id="edges" width="1587" height="1122">
+    <defs>
+      <marker id="m-flow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#374151"/></marker>
+      <marker id="m-post" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/></marker>
+      <marker id="m-back" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b45309"/></marker>
+    </defs>
+  </svg>
+
+  <div class="foot">
+    <div><b class="t">It merges by itself only when</b>you chose automatic approvals; the Reviewer approves, finds it did what was asked, judges the risk low or medium and results moved only as planned; CI's <code>gate</code> is green; <code>main</code> has not moved since the review; and no guardrail or gate rule changed.</div>
+    <div><b class="t">Guardrails</b>The agents never run <code>gh</code> or a git command that writes. The Builder edits only inside its worktree, and the session checks that after every round. Nobody edits <code>docs/spec/</code>, <code>inputs/&lt;hash&gt;/</code> or <code>runs/&lt;run_id&gt;/</code>. Every commit passes the full gate.</div>
+    <div><b class="t">No model reviews code it wrote</b>The Planner and the Reviewer run on Opus 5.5, the Builder on Sonnet 5.5. Each comment is built from the agent's own transcript, word for word, and is refused if the transcript shows another model.</div>
+    <div><b class="t">Stays with you</b>A new input set (sort local-only), a change to <code>.claude/</code>, <code>.github/</code>, the git hooks or a <code>CLAUDE.md</code>: use <code>/improve</code>. A high-risk change is always merged by you. The labels <b>needs-owner</b> and <b>needs-human</b> stop a run until you act.</div>
+  </div>
+</div>
+</div>
+
+<script>
+(function () {
+  const svg = document.getElementById('edges');
+  const sheet = document.getElementById('sheet');
+  const NS = 'http://www.w3.org/2000/svg';
+  const box = id => { const e = document.getElementById(id); return { x: e.offsetLeft, y: e.offsetTop, w: e.offsetWidth, h: e.offsetHeight }; };
+
+  // Diamonds: draw the shape behind each decision's text.
+  document.querySelectorAll('.n.dec').forEach(e => {
+    const b = box(e.id), p = document.createElementNS(NS, 'polygon');
+    p.setAttribute('points', [[b.x + b.w / 2, b.y], [b.x + b.w, b.y + b.h / 2], [b.x + b.w / 2, b.y + b.h], [b.x, b.y + b.h / 2]].map(q => q.join(',')).join(' '));
+    svg.appendChild(p);
+  });
+
+  // An anchor on a side of a node: t, b, l or r; `at` is an absolute x (t/b) or y (l/r), else the middle.
+  function anchor(id, side, at) {
+    const b = box(id);
+    if (side === 't') return { x: at ?? b.x + b.w / 2, y: b.y };
+    if (side === 'b') return { x: at ?? b.x + b.w / 2, y: b.y + b.h };
+    if (side === 'l') return { x: b.x, y: at ?? b.y + b.h / 2 };
+    return { x: b.x + b.w, y: at ?? b.y + b.h / 2 };
+  }
+  function route(P, s1, Q, s2, o) {
+    if (o.pts) return [P, ...o.pts.map(([x, y]) => ({ x, y })), Q];
+    const v1 = s1 === 't' || s1 === 'b', v2 = s2 === 't' || s2 === 'b';
+    if (v1 && v2) { if (P.x === Q.x) return [P, Q]; const m = o.mid ?? (P.y + Q.y) / 2; return [P, { x: P.x, y: m }, { x: Q.x, y: m }, Q]; }
+    if (!v1 && !v2) { if (P.y === Q.y) return [P, Q]; const m = o.mid ?? (P.x + Q.x) / 2; return [P, { x: m, y: P.y }, { x: m, y: Q.y }, Q]; }
+    if (v1) return [P, { x: P.x, y: Q.y }, Q];
+    return [P, { x: Q.x, y: P.y }, Q];
+  }
+  function d(pts, r = 7) {
+    pts = pts.filter((p, i) => i === 0 || p.x !== pts[i - 1].x || p.y !== pts[i - 1].y);
+    let s = `M${pts[0].x},${pts[0].y}`;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const a = pts[i - 1], b = pts[i], c = pts[i + 1];
+      const l1 = Math.hypot(b.x - a.x, b.y - a.y), l2 = Math.hypot(c.x - b.x, c.y - b.y);
+      const k1 = Math.min(r, l1 / 2), k2 = Math.min(r, l2 / 2);
+      s += ` L${b.x - (b.x - a.x) / l1 * k1},${b.y - (b.y - a.y) / l1 * k1} Q${b.x},${b.y} ${b.x + (c.x - b.x) / l2 * k2},${b.y + (c.y - b.y) / l2 * k2}`;
+    }
+    const z = pts[pts.length - 1];
+    return s + ` L${z.x},${z.y}`;
+  }
+  function label(text, x, y, align, kind) {
+    const e = document.createElement('div');
+    e.className = 'el' + (kind && kind !== 'flow' ? ' ' + kind : '');
+    e.innerHTML = text;
+    e.style.left = x + 'px'; e.style.top = y + 'px';
+    e.style.transform = align === 'l' ? 'translate(0,-50%)' : align === 'r' ? 'translate(-100%,-50%)' : 'translate(-50%,-50%)';
+    sheet.appendChild(e);
+  }
+  function E(from, s1, to, s2, o = {}) {
+    const kind = o.kind || 'flow';
+    const P = anchor(from, s1, o.a1), Q = anchor(to, s2, o.a2), pts = route(P, s1, Q, s2, o);
+    const p = document.createElementNS(NS, 'path');
+    p.setAttribute('d', d(pts)); p.setAttribute('class', kind); p.setAttribute('marker-end', `url(#m-${kind})`);
+    svg.appendChild(p);
+    if (o.t) {
+      let x = o.lx, y = o.ly;
+      if (x === undefined) { // middle of the longest segment
+        let best = 0;
+        for (let i = 1; i < pts.length; i++) { const l = Math.abs(pts[i].x - pts[i - 1].x) + Math.abs(pts[i].y - pts[i - 1].y); if (l > best) { best = l; x = (pts[i].x + pts[i - 1].x) / 2; y = (pts[i].y + pts[i - 1].y) / 2; } }
+      }
+      label(o.t, x, y, o.la || 'c', kind);
+    }
+  }
+
+  // Band 1
+  E('start', 'b', 'draft', 't');
+  E('draft', 'r', 'file', 'l', { a1: 300 });
+  E('file', 't', 'draft', 'l', { kind: 'back', a2: 318, pts: [[405, 136], [155, 136], [155, 318]], t: 'change it', lx: 300, ly: 136 });
+  E('file', 'b', 'issue', 't', { a2: 405, t: 'file it', lx: 399, ly: 250, la: 'r' });
+  E('form', 'r', 'issue', 'l', { a1: 548, a2: 548 });
+  E('issue', 't', 'wt', 'l', { a1: 455, t: '<code>/factory N</code>', lx: 461, ly: 445, la: 'l' });
+  E('wt', 'b', 'planner', 't');
+  E('planner', 'b', 'issue', 'r', { kind: 'post', a1: 610, a2: 548, t: 'plan comment', lx: 545, ly: 548 });
+  E('planner', 'r', 'sort', 'b', { t: 'the plan', lx: 742, ly: 452 });
+  E('sort', 't', 'stop1', 'b', { t: 'no', lx: 801, ly: 287, la: 'l' });
+  E('sort', 'r', 'auto', 'l', { t: 'yes', lx: 880, ly: 327 });
+  E('auto', 't', 'approve', 'b', { t: 'no', lx: 971, ly: 262, la: 'l' });
+  E('auto', 'r', 'baserun', 'l', { t: 'yes', lx: 1055, ly: 327 });
+  E('approve', 'r', 'baserun', 't', { t: 'label <code>build</code>', lx: 1156, ly: 205, la: 'l' });
+  E('baserun', 'b', 'builder', 't', { a1: 1150, a2: 1150 });
+  E('conB1', 'r', 'builder', 'l', { kind: 'back', a2: 470 });
+  E('builder', 'r', 'commit', 'b', { a1: 452, t: 'its report', lx: 1292, ly: 452 });
+  E('commit', 't', 'gate', 'b');
+  E('gate', 'l', 'builder', 'r', { kind: 'back', a2: 430, pts: [[1255, 270], [1255, 430]], t: 'no: the Builder fixes, once', lx: 1281, ly: 256, la: 'r' });
+  E('gate', 'r', 'push', 'l', { a2: 270, t: 'yes', lx: 1432, ly: 259 });
+  E('push', 'b', 'pr1', 't', { kind: 'post', a1: 1475, a2: 1475, t: 'opens', lx: 1481, ly: 470, la: 'l' });
+  E('push', 'b', 'conA1', 't', { a1: 1528, a2: 1528 });
+
+  // Band 2
+  E('conA2', 'r', 'headrun', 'l', { a2: 781 });
+  E('prN', 'b', 'headrun', 't');
+  E('headrun', 'b', 'pr2', 't', { kind: 'post', a1: 290, a2: 290, t: 'evidence comment', lx: 296, ly: 905, la: 'l' });
+  E('headrun', 'r', 'reviewer', 't', { a1: 781, a2: 515 });
+  E('reviewer', 'r', 'post', 'l', { a2: 781, pts: [[632, 890], [632, 781]] });
+  E('post', 'b', 'pr2', 't', { kind: 'post', a1: 675, a2: 675, t: 'review, status', lx: 681, ly: 905, la: 'l' });
+  E('post', 'b', 'issue2', 't', { kind: 'post', a1: 790, a2: 790, t: 'summary', lx: 796, ly: 905, la: 'l' });
+  E('post', 'r', 'pass', 'l', { a1: 781 });
+  E('pass', 'b', 'conB2', 't', { kind: 'back', t: 'CHANGES REQUESTED', lx: 936, ly: 851, la: 'l' });
+  E('pass', 'r', 'merge', 'l', { t: 'yes', lx: 1020, ly: 772 });
+  E('merge', 't', 'youmerge', 'l', { t: 'no: manual, high risk or a guardrail', lx: 1121, ly: 698, la: 'l' });
+  E('merge', 'r', 'sesmerge', 'l', { t: 'yes', lx: 1207, ly: 772 });
+  E('sesmerge', 'b', 'main', 't', { a1: 1290, a2: 1290 });
+  E('youmerge', 'b', 'main', 't', { a1: 1410, a2: 1410 });
+  E('main', 'r', 'end', 'l', { a1: 977, a2: 977 });
+})();
+</script>
+</body>
+</html>
