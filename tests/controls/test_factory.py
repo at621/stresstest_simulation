@@ -260,7 +260,7 @@ def test_the_comment_names_role_model_and_issue_and_carries_the_report(trail, tm
     assert "| 1 | Read | `src/stress/validate/__init__.py` |" in body
     assert "SECRET FILE TEXT" not in body, "tool results never reach GitHub"
     assert trail.markers(body) == [{"role": "planner", "issue": "12", "round": "1", "sha": "", "verdict": "",
-                                    "sort": "major", "risk": ""}]
+                                    "sort": "major", "risk": "", "results": "move", "ids": ""}]
 
 
 def test_a_transcript_on_another_model_is_refused(trail, tmp_path):
@@ -504,8 +504,8 @@ def test_a_small_change_is_recognised_as_the_commit_hook_does(trail):
 
 # --- the next step, from GitHub alone ---------------------------------------------------------------
 
-def issue(labels=(), comments=(), author=OWNER, state="OPEN", body="### Approvals\n\nManual: I approve"):
-    return {"number": 12, "title": "R3: block a blank snapshot_date", "body": body, "state": state,
+def issue(labels=(), comments=(), author=OWNER, state="OPEN", body="### Approvals\n\nManual: I approve", number=12):
+    return {"number": number, "title": "R3: block a blank snapshot_date", "body": body, "state": state,
             "author": {"login": author}, "labels": [{"name": name} for name in labels],
             "comments": [{"author": {"login": who}, "body": text} for who, text in comments]}
 
@@ -623,6 +623,175 @@ def test_a_closed_pull_request_is_built_again(trail):
     assert trail.next_step(issue(["build"], [plan_comment(trail)]), pr(state="CLOSED"), OWNER)[0] == "build"
 
 
+# --- several issues at once ---------------------------------------------------------------------------
+
+def moving_plan(trail, number=12, results="move"):
+    return OWNER, "plan text\n" + trail.marker("planner", number, 1, sort="major", results=results)
+
+
+def reservation(trail, number, ids):
+    return OWNER, "Reserved\n" + trail.marker("orchestrator", number, 1, ids=ids)
+
+
+def test_a_head_main_has_moved_past_is_refreshed_before_it_is_reviewed_or_merged(trail):
+    """Once main moves, a head was built and reviewed against a main that is gone: it takes main in, and
+    is gated and reviewed again, before anyone reviews or merges it."""
+    planned = issue(["build"], [plan_comment(trail)])
+    assert trail.next_step(planned, pr("h1"), OWNER, behind=True)[0] == "refresh"
+    approved = pr("h1", comments=[review(trail, "h1", "APPROVE")])
+    assert trail.next_step(planned, approved, OWNER, behind=True)[0] == "refresh"
+    name, reason = trail.next_step(planned, approved, OWNER, auto=True, behind=True)
+    assert name == "refresh" and "main" in reason
+    assert trail.next_step(planned, approved, OWNER, auto=True)[0] == "merge"
+
+
+def test_a_refresh_never_replaces_a_build_a_fix_a_stop_or_the_end(trail):
+    planned = issue(["build"], [plan_comment(trail)])
+    assert trail.next_step(planned, None, OWNER, behind=True)[0] == "build"
+    sent_back = pr("h1", comments=[review(trail, "h1", "CHANGES REQUESTED")])
+    assert trail.next_step(planned, sent_back, OWNER, behind=True)[0] == "fix"
+    assert trail.next_step(issue(["build", "needs-human"], [plan_comment(trail)]), pr(), OWNER,
+                           behind=True)[0] == "stop"
+    assert trail.next_step(planned, pr(state="MERGED"), OWNER, behind=True)[0] == "done"
+
+
+def test_a_refresh_is_not_a_round_of_changes(trail):
+    """Two rounds of changes, then a refresh: the refreshed head is reviewed, not stopped."""
+    planned = issue(["build"], [plan_comment(trail)])
+    two = [review(trail, "h1", "CHANGES REQUESTED", 1), review(trail, "h2", "CHANGES REQUESTED", 2),
+           (OWNER, "Refreshed\n" + trail.marker("orchestrator", 12, "refresh-1", sha="h3"))]
+    assert trail.next_step(planned, pr("h3", comments=two), OWNER)[0] == "review"
+
+
+def test_only_one_issue_merges_at_a_time(trail):
+    planned = issue(["build", "auto"], [plan_comment(trail)])
+    approved = pr("h1", comments=[review(trail, "h1", "APPROVE")])
+    merging = issue(["build", "merging"], [plan_comment(trail)], number=14)
+    name, reason = trail.next_step(planned, approved, OWNER, auto=True, others=[merging])
+    assert name == "wait" and "#14" in reason
+    stranger = issue(["build", "merging"], [plan_comment(trail)], author="stranger", number=14)
+    assert trail.next_step(planned, approved, OWNER, auto=True, others=[stranger])[0] == "merge"
+    itself = issue(["build", "auto", "merging"], [plan_comment(trail)])
+    assert trail.next_step(itself, approved, OWNER, auto=True, others=[itself])[0] == "merge"
+
+
+def test_only_one_issue_that_moves_results_is_built_at_a_time(trail):
+    """Two changes that each move results as planned can move them differently together, with no conflict
+    for git to show: they are built one after the other. One already started goes first, else the lower
+    number."""
+    twelve = issue(["build"], [moving_plan(trail, 12)])
+    fourteen = issue(["build"], [moving_plan(trail, 14)], number=14)
+    assert trail.next_step(twelve, None, OWNER, others=[fourteen])[0] == "build"
+    name, reason = trail.next_step(fourteen, None, OWNER, others=[twelve])
+    assert name == "wait" and "#12" in reason and "results" in reason
+
+    started = issue(["build"], [moving_plan(trail, 14), reservation(trail, 14, "A51-A53,C24-C25")], number=14)
+    assert trail.next_step(twelve, None, OWNER, others=[started])[0] == "wait"
+    assert trail.next_step(started, None, OWNER, others=[twelve])[0] == "build"
+
+
+@pytest.mark.parametrize("label", ["needs-owner", "needs-human"])
+def test_a_stopped_issue_does_not_hold_the_lane(trail, label):
+    """An issue that waits for the owner would otherwise hold every other change that moves results."""
+    fourteen = issue(["build"], [moving_plan(trail, 14)], number=14)
+    stopped = issue(["build", label], [moving_plan(trail, 12)])
+    assert trail.next_step(fourteen, None, OWNER, others=[stopped])[0] == "build"
+
+
+@pytest.mark.parametrize("mine, theirs, labels", [("fixed", "move", ("build",)), ("move", "fixed", ("build",)),
+                                                   ("move", "move", ("plan",))])
+def test_an_issue_that_keeps_results_or_a_plan_not_yet_approved_holds_nothing(trail, mine, theirs, labels):
+    this = issue(["build"], [moving_plan(trail, 14, mine)], number=14)
+    other = issue(labels, [moving_plan(trail, 12, theirs)])
+    assert trail.next_step(this, None, OWNER, others=[other])[0] == "build"
+
+
+@pytest.mark.parametrize("line, sort, expected", [
+    ("**Results**: must not move", "major", "fixed"),
+    ("**Results**: expected to move: S1 provisions in P02, by a few EUR m", "major", "move"),
+    ("**Results**: expected to move: none", "small", "fixed"),
+    ("", "major", "move"),
+])
+def test_the_planners_marker_says_whether_results_move(trail, tmp_path, line, sort, expected):
+    """A plan that does not say results stay put is taken to move them, so it holds the lane; a small
+    change never moves them."""
+    plan = PLAN.replace("SORT: major", f"SORT: {sort}") + (f"\n{line}" if line else "")
+    records = planner_records()
+    records[-1] = record("claude-opus-5-5", [{"type": "text", "text": plan}], stamp="2026-12-11T10:04:10.000Z")
+    projects = write_transcript(tmp_path, "p9", "planner", records)
+    body = trail.comment("planner", trail.read_transcript(trail.find_transcript("p9", projects)), issue=12, round=1)
+    assert trail.markers(body)[0]["results"] == expected
+
+
+def test_merge_conflicts_are_sorted_into_regenerated_guarded_and_the_builders(trail):
+    found = trail.conflicts(["docs/traceability/traceability-matrix.md", "docs/source-register/source-register.md",
+                             "uv.lock", ".claude/settings.json", "tests/controls/test_x.py", "src/stress/cli.py",
+                             "docs/assumptions.md"])
+    assert found == {"generated": ["docs/traceability/traceability-matrix.md",
+                                   "docs/source-register/source-register.md"],
+                     "guarded": ["uv.lock", ".claude/settings.json", "tests/controls/test_x.py"],
+                     "other": ["src/stress/cli.py", "docs/assumptions.md"]}
+
+
+def test_a_file_still_holding_conflict_markers_is_found(trail, tmp_path):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "left.md").write_text("\n".join(["a", "<" * 7 + " HEAD", "b", "=" * 7, "c",
+                                                         ">" * 7 + " origin/main", ""]), encoding="utf-8")
+    (tmp_path / "docs" / "clean.md").write_text("Title\n=======\n\ntext with <<<<<<< inside\n", encoding="utf-8")
+    assert trail.conflict_markers(["docs/left.md", "docs/clean.md", "docs/gone.md"], tmp_path) == ["docs/left.md"]
+
+
+def test_the_paths_command_reports_conflict_markers(tmp_path):
+    (tmp_path / "a.md").write_text("<" * 7 + " HEAD\nx\n" + ">" * 7 + " main\n", encoding="utf-8")
+    files = tmp_path / "changed.txt"
+    files.write_text("a.md\n", encoding="utf-8")
+    result = subprocess.run([sys.executable, "-I", str(TRAIL), "paths", "--files", str(files), "--root", str(tmp_path)],
+                            capture_output=True, text=True, encoding="utf-8", check=True)
+    assert json.loads(result.stdout)["markers"] == ["a.md"]
+
+
+def test_each_issue_reserves_its_own_assumption_and_conflict_numbers(trail):
+    """Two branches that each add an A51 merge without a conflict and leave two A51s: each issue takes a
+    block of numbers no other open issue holds."""
+    text = "| A49 | x |\n| A50 | y |\n| C22 | z |\n| C23 | w |\n"
+    assert trail.next_ids(text, [], OWNER) == "A51-A53,C24-C25"
+    held = issue(["build"], [reservation(trail, 14, "A51-A53,C24-C25")], number=14)
+    assert trail.next_ids(text, [held], OWNER) == "A54-A56,C26-C27"
+    stranger = issue(["build"], [reservation(trail, 14, "A51-A53,C24-C25")], author="stranger", number=14)
+    assert trail.next_ids(text, [stranger], OWNER) == "A51-A53,C24-C25"
+
+
+def test_an_issue_keeps_the_numbers_it_reserved(trail):
+    this = issue(["build"], [reservation(trail, 12, "A51-A53,C24-C25")])
+    assert trail.reserved(this, OWNER) == "A51-A53,C24-C25"
+    assert trail.reserved(issue(["build"]), OWNER) == ""
+    posted = trail.note("Reserved for this issue: A54-A56,C26-C27.", issue=12, ids="A54-A56,C26-C27")
+    assert trail.reserved(issue(["build"], [(OWNER, posted)]), OWNER) == "A54-A56,C26-C27"
+
+
+def test_the_next_command_takes_main_and_the_other_issues(tmp_path, trail):
+    planned = issue(["build"], [plan_comment(trail)])
+    (tmp_path / "issue.json").write_text(json.dumps(planned), encoding="utf-8")
+    (tmp_path / "pr.json").write_text(json.dumps(pr("h1")), encoding="utf-8")
+    (tmp_path / "others.json").write_text(json.dumps([planned]), encoding="utf-8")
+    result = subprocess.run([sys.executable, "-I", str(TRAIL), "next", "--issue", str(tmp_path / "issue.json"),
+                             "--pr", str(tmp_path / "pr.json"), "--owner", OWNER, "--behind",
+                             "--others", str(tmp_path / "others.json")],
+                            capture_output=True, text=True, encoding="utf-8", check=True)
+    assert json.loads(result.stdout)["step"] == "refresh"
+
+
+def test_the_factory_describes_the_refresh_the_merge_lock_and_reserved_numbers():
+    skill = (ROOT / ".claude" / "skills" / "factory" / "SKILL.md").read_text(encoding="utf-8")
+    for words in ("## refresh", "`merging`", "--behind", "--others", "$T conflicts", "$T ids",
+                  "git merge --no-commit --no-ff origin/main"):
+        assert words in skill, words
+    builder = (AGENTS / "builder.md").read_text(encoding="utf-8")
+    assert "## Refresh round" in builder and "reserved" in builder
+    readme = (ROOT / "docs" / "factory" / "README.md").read_text(encoding="utf-8")
+    assert "## Many issues at once" in readme and "`merging`" in readme
+
+
 # --- the Reviewer's summary for the issue -----------------------------------------------------------
 
 REVIEW = """APPROVE
@@ -732,7 +901,7 @@ def test_the_issue_gets_the_reviewers_summary_word_for_word(trail, tmp_path):
     assert "nobody opened the page" not in body, "the findings stay on the pull request"
     assert "`claude-opus-5-5`" in body
     assert trail.markers(body) == [{"role": "review-summary", "issue": "12", "round": "1", "sha": "abc1234def",
-                                    "verdict": "APPROVE", "sort": "", "risk": "low"}]
+                                    "verdict": "APPROVE", "sort": "", "risk": "low", "results": "", "ids": ""}]
 
 
 def test_a_summary_is_refused_for_another_agent_or_an_incomplete_report(trail, tmp_path):
@@ -803,7 +972,7 @@ def test_the_command_line_sorts_the_changed_files(trail, tmp_path):
                             text=True, encoding="utf-8", check=False)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == {"guarded": [".claude/settings.json"], "gate_rules": ["pyproject.toml"],
-                                         "small": False, "ui": [], "files": 3}
+                                         "small": False, "ui": [], "markers": [], "files": 3}
     files.write_text("control_room/index.html\ncontrol_room/test_server.py\ndocs/factory/flow.html\n", encoding="utf-8")
     result = subprocess.run([sys.executable, "-I", str(TRAIL), "paths", "--files", str(files)], capture_output=True,
                             text=True, encoding="utf-8", check=False)

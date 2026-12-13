@@ -19,13 +19,26 @@ The orchestrator's exact steps are in [`.claude/skills/factory/SKILL.md`](../../
 2. **The plan** appears on the issue as the Planner's comment.
 3. **Approve** by adding the label `build` to the issue, then run `/factory N` again. To change the plan instead, comment on the issue and run `/factory N`: the Planner plans again with your comment.
 4. The Builder builds on the branch `factory/issue-N`, the session opens the pull request, and the Reviewer's verdict appears on it with the status `factory-review`. The issue gets a short summary ([below](#the-summary-on-the-issue)): the verdict, the risk and what happens next, one line from the Reviewer, a line per check, and links to every report. For a change to a page (the control room, or an HTML page under `docs/`), the session first screenshots it in light, dark and mobile views and measures the colours the browser computes; the Reviewer opens every screenshot before it judges, and the measured table goes into the evidence comment on the pull request ([visual check](#the-visual-check)). On CHANGES REQUESTED the Builder fixes and the Reviewer looks again, twice at most; then the label `needs-human` stops it.
-5. **Merge** the pull request on GitHub once `gate` and `factory-review` are green.
+5. **Merge** the pull request on GitHub once `gate` and `factory-review` are green. If `main` has moved since the review, run `/factory N` first: it brings `main` into the branch and has it reviewed again ([below](#many-issues-at-once)).
 
-**Automatic approvals.** Choose "Automatic" under Approvals in the form, or run `/factory N --auto`. The session then approves the plan and merges the pull request itself, but only when the plan has no questions and is small or major, the CI gate is green, the Reviewer approves, finds that the change did what was asked and judges its risk low or medium, results moved only as planned, `main` has not moved since the review, and no guardrail changed: a change to `.claude/`, `.github/`, the git hooks, a `CLAUDE.md`, `docs/spec/` or an input set, or to the gate's own rules (`pyproject.toml`, `uv.lock`, `tests/ci_gate.py`, `tests/traceability.py`, `tests/conftest.py`, `tests/controls/`), is always merged by you.
+**Automatic approvals.** Choose "Automatic" under Approvals in the form, or run `/factory N --auto`. The session then approves the plan and merges the pull request itself, but only when the plan has no questions and is small or major, the CI gate is green, the Reviewer approves, finds that the change did what was asked and judges its risk low or medium, results moved only as planned, `main` has not moved since the review (if it has, the session refreshes the branch and reviews it again first), no other issue is merging, and no guardrail changed: a change to `.claude/`, `.github/`, the git hooks, a `CLAUDE.md`, `docs/spec/` or an input set, or to the gate's own rules (`pyproject.toml`, `uv.lock`, `tests/ci_gate.py`, `tests/traceability.py`, `tests/conftest.py`, `tests/controls/`), is always merged by you.
 
 The project's settings let the factory's `gh` and git commands run without asking. They do not cover `uv sync`, `mkdir`, the visual check (`uv run --script .claude/skills/factory/visual.py`) or the Builder's checks (`uv run pytest`, `ruff`, `lint-imports`), which run code the Builder wrote. So if your session's permission mode asks before running commands, an automatic run can still stop at a prompt. Whether to allow those too is your decision ([TODO](../../TODO.md)).
 
 **Any other pull request**, such as one from `/improve`: `/factory pr N` gives it the same review and status, so protected `main` accepts it. A small change gets a light review, without runs.
+
+## Many issues at once
+
+Each issue has its own worktree, branch and session, so you can have several in flight: open one Claude Code session per issue and run `/factory N` in each. Plan as many as you like, since the Planner only reads; build two or three at a time, because each commit runs the full gate on every core and several agents at once reach the usage limit.
+
+What one issue merges, the others did not see. Four rules keep `main` consistent:
+
+- **Refresh.** When `main` has moved past a pull request's head, `/factory N` merges `main` into the branch before it reviews or merges it (never a rebase). Files the merge cannot join go to the Builder, which keeps what both sides meant. The traceability matrix and the source register are written again from the merged code after every refresh, never joined by hand. A conflict in a guardrail or the gate's own rules, `uv.lock` among them, stops with `needs-human`. The new head then passes the gate, is compared with a run on the new `main`, and is reviewed again: the `factory-review` status belongs to one commit. A refresh is not a round of changes.
+- **One merge at a time.** The label `merging` marks the issue being merged automatically; any other approved issue waits until it is gone. Just before it merges, the session checks once more that `main` has not moved; if it has, it lets go and the next `/factory N` refreshes. If a session stops while it holds the label, remove it yourself.
+- **One change that moves results at a time.** Two changes that each move results as planned can move them differently together, with no conflict for git to show. So an issue whose plan does not say results "must not move" (and is not small) waits to build while another such issue has the label `build`. One whose build has started (it has reserved its numbers) goes before one that has not; between two alike, the lower number. Issues that keep results build beside it. An issue stopped with `needs-owner` or `needs-human` holds nothing; to free the lane from any other, remove its label `build`.
+- **Reserved numbers.** When its build starts, each issue reserves three assumption numbers and two conflict numbers in `docs/assumptions.md` that no other open issue holds, posted as a note on the issue; the Builder uses only those. Two branches that each added an A51 would merge without a conflict and leave two A51s. Numbers left unused stay as gaps.
+
+With manual approvals the rules hold the same way: run `/factory N` once more before you merge, and it refreshes the branch if `main` has moved.
 
 ## Who does what
 
@@ -123,7 +136,7 @@ Every comment appears under your GitHub account. A hidden marker at its end, suc
 
 1. Install the [GitHub CLI](https://cli.github.com) and run `gh auth login` (GitHub.com, HTTPS, browser). Restart VS Code so that the session finds `gh`.
 2. Use Claude Code 2.1.290 or later: older versions do not know Opus 5.5. The visual check needs Edge or Chrome installed; Windows has Edge. The VS Code extension updates itself; a `claude` on the PATH may be older (`claude update`).
-3. `/factory` creates its five labels the first time it runs: `plan`, `build`, `auto`, `needs-owner` and `needs-human`.
+3. `/factory` creates its six labels the first time it runs: `plan`, `build`, `auto`, `needs-owner`, `needs-human` and `merging`.
 4. Protect `main` and allow only merge commits. See [the runbook](../runbook.md#the-software-factory).
 
 ## Where it departs from the drafts
