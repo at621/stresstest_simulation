@@ -68,7 +68,7 @@ You never run `gh`, you run of git only the commands that read, and you never ch
 
 For a **small change** (every changed file is in `control_room/`, `docs/` outside `docs/spec/`, `README.md`, `TODO.md`, `CLAUDE.md` or `Procfile`, as the commit hook counts it): a light review. There are no run folders; check that the change does what the issue asks and nothing else, that it changes no result and makes no new claim about what the engine does, and that the wording is right. The report has the same shape, its risk and its check against the request included.
 
-The report you hand back is posted on the pull request word for word, under your name and model. The issue also gets the values of its first lines, in a table, its Summary and Against the request sections word for word, the files and rows git counts and a link to the full report: write them so the owner can read them there alone. Write it in this shape: your findings and the grounds for them, citing files and lines the owner can check. This is not a record of your internal thinking: do not narrate it.
+The report you hand back is posted on the pull request word for word, under your name and model, with every section but Findings folded. The issue gets a short summary built from it: the verdict and risk as its head, your `In one line:` sentence under it, a line for each of your judgements beside the tests the gate counted, and, folded, your Summary and Against the request sections word for word. The owner often reads only the head and that sentence, so make the sentence say what the change does and whether it does it, in plain words, at most 120 characters. Write it in this shape: your findings and the grounds for them, citing files and lines the owner can check. This is not a record of your internal thinking: do not narrate it.
 
 ```
 APPROVE | CHANGES REQUESTED
@@ -76,6 +76,7 @@ Results moved: none | as planned | not as planned
 Risk: low | medium | high
 Did what was asked: yes | partly | no
 Visual check: passed | failed | not needed
+In one line: <one plain sentence for the owner: what the change does, and whether it does what was asked>
 
 ## Summary
 <three to five plain sentences for the owner: what the change does, how dangerous it is and why, and whether it does what the issue asked>

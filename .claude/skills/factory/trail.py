@@ -4,17 +4,23 @@ Used by the /factory skill (SKILL.md beside this file). Standard library only; r
 `py -3 -I .claude/skills/factory/trail.py <command> ...` from the repository root.
 
 - `comment`: builds an agent's comment from its own transcript. The report is the message the agent
-  handed back (its SubagentHandback call; failing that, its last text), word for word; the header names
+  handed back (its SubagentHandback call; failing that, its last text), word for word, its sections
+  folded but for those the owner acts on; the header names
   the model the transcript shows, and the comment is refused (exit 3) if that is not the role's model,
   or the transcript is another agent's or names no agent. A collapsed action log lists
   every tool call's input, never its result. Protected folder names, secrets and the home folder are
   masked, and the comment is cut to GitHub's limit, the action log first.
   With `--numstat`, the Reviewer's comment also shows the files and rows the change adds and removes,
   counted by git.
-- `summary`: the Reviewer's summary for the issue: its verdict, risk, whether the change did what was
-  asked, whether results moved and, for a change to a page, its visual check; its Summary and Against
-  the request sections word for word, the files and rows git counts, and a link to the full review.
-  Refused (exit 4) when the report lacks any of them.
+- `summary`: the Reviewer's summary for the issue, to read at a glance: the verdict, the risk and what
+  happens next, the Reviewer's one line, a line per check (the tests the gate ran, the visual check of a
+  page, engine code, results, whether it did what was asked), the files, rows and time, and links to the
+  plan, the build, the review and the evidence. The Reviewer's Summary and Against the request sections
+  and git's file table follow, folded. Refused (exit 4) when the report lacks a part it quotes.
+- `evidence`: the evidence comment for the pull request: the gate the head passed and, for a change to a
+  page, the visual check's summary.
+- `restate`: a summary kept for an automatic merge, with "Automatically merged" or why it stopped in its
+  head.
 - `report`: the agent's report alone, for the next agent to read.
 - `note`: a short comment from the orchestrator itself.
 - `issue`: the issue as text for the agents, and its form fields as JSON.
@@ -38,7 +44,7 @@ import re
 import sys
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 
@@ -67,6 +73,21 @@ AUTOMATIC_RISKS = ("low", "medium")  # a high-risk change, or one with no risk g
 ASKED = ("yes", "partly", "no")
 # The Reviewer's judgement of a page change, after it has opened every screenshot visual.py made.
 VISUAL = ("passed", "failed", "not needed")
+# What happens next, as the head of the issue's summary says it.
+STATES = {
+    "ready": "Ready for you to merge",
+    "owner": "High risk: you review and merge",
+    "rules": "It touches a guardrail or the gate's own rules: you review and merge",
+    "merging": "Merging automatically once CI's gate is green",
+    "merged": "Automatically merged",
+    "fix": "Sent back to the Builder",
+    "stopped": "Stopped: {reason}",
+}
+VERDICT_WORDS = {"APPROVE": "APPROVED", "CHANGES REQUESTED": "CHANGES REQUESTED"}
+# The sections of each agent's report shown open in its comment: what the owner acts on. Every other
+# section is folded, word for word, behind a collapsed one.
+OPEN_SECTIONS = {"planner": ("Plan",), "builder": ("Effect on results", "Deviations from the plan"),
+                 "change-reviewer": ("Findings",)}
 STOP_SORTS = {"needs-owner", "local-only"}
 STOP_LABELS = ("needs-owner", "needs-human")
 
@@ -93,6 +114,12 @@ SMALL = re.compile(r"^(?:control_room/|docs/(?!spec/)|README\.md$|TODO\.md$|CLAU
 # docs/ outside docs/spec/. visual.py screenshots the control room, or opens the HTML file.
 ROOM_PAGE = re.compile(r"^control_room/(?!test_[^/]*\.py$|README\.md$)[^/]+$")
 DOCS_PAGE = re.compile(r"^docs/(?!spec/).+\.html?$", re.IGNORECASE)
+# The engine and the one-off steps: a change here can move a result.
+ENGINE = re.compile(r"^(?:src/stress|foundation)/")
+# A line pytest prints at the end of a run: "1062 passed, 7 warnings in 314.06s (0:05:14)".
+TEST_RUN = re.compile(r"\b\d+ (?:passed|failed)\b.*\bin [\d.]+s\b")
+UNSTATED = "see the notes on the pull request"
+HEADING = re.compile(r"##[ \t]+(.+?)[ \t]*$", re.MULTILINE)
 
 
 class WrongModel(Exception):
@@ -313,11 +340,17 @@ def visual(report: str) -> str:
     return next((word for word in VISUAL if re.match(rf"{word}(?![\w-])", value)), "")
 
 
+def headline(report: str) -> str:
+    """The Reviewer's one sentence for the owner, which heads the issue's summary."""
+    return field(report, "In one line")
+
+
 def lacks(report: str, ui: bool = False) -> list[str]:
     """What a Reviewer's report lacks of the parts the issue's summary quotes; for a change to a page,
     the Visual check line as well."""
     parts = {"the verdict line": verdict(report), "the Risk line": risk(report),
-             "the Did what was asked line": asked(report), "## Summary": section(report, "Summary"),
+             "the Did what was asked line": asked(report), "the In one line line": headline(report),
+             "## Summary": section(report, "Summary"),
              "## Against the request": section(report, "Against the request")}
     if ui:
         parts["the Visual check line"] = visual(report)
@@ -404,8 +437,8 @@ def check_agent(role: str, transcript: Transcript) -> Role:
 def comment(role: str, transcript: Transcript, *, issue: int | str, round: int | str, sha: str = "",
             root: str | None = None, changed: list[Changed] | None = None) -> str:
     """The agent's comment for GitHub. Raises WrongModel unless the transcript is the role's agent on
-    the role's model. Given the changed files, the Reviewer's comment shows the change's size after the
-    report."""
+    the role's model. The report is word for word, its sections folded but for those the owner acts on
+    (`fold`). Given the changed files, the Reviewer's comment shows the change's size after the report."""
     expected = check_agent(role, transcript)
     title = f"### {expected.title} · `{expected.model}` · issue #{issue} · round {round}"
     if sha:
@@ -421,14 +454,14 @@ def comment(role: str, transcript: Transcript, *, issue: int | str, round: int |
     for name, _ in transcript.calls:
         counts[name] = counts.get(name, 0) + 1
     summary = ", ".join(f"{name} {count}" for name, count in sorted(counts.items(), key=lambda item: -item[1]))
-    size = (f"\n\n#### What changed, as git counts it\n\n{size_table(changed, root)}"
-            if role == "change-reviewer" and changed is not None else "")
+    size = (f"\n\n<details><summary>What changed, as git counts it</summary>\n\n{size_table(changed, root)}"
+            "\n\n</details>" if role == "change-reviewer" and changed is not None else "")
 
     def build(shown: int) -> str:
         log = "\n".join(rows[:shown])
         more = f"\n\n{len(rows) - shown} more calls not shown: the comment would pass GitHub's limit." \
             if shown < len(rows) else ""
-        return (f"{title}\n\n{report}{size}\n\n<details><summary>Action log: {len(rows)} tool calls ({summary}), "
+        return (f"{title}\n\n{fold(report, role)}{size}\n\n<details><summary>Action log: {len(rows)} tool calls ({summary}), "
                 f"from the agent's transcript</summary>\n\n| # | Tool | Input |\n|---|---|---|\n{log}{more}\n"
                 f"</details>{tail}")
 
@@ -444,12 +477,141 @@ def comment(role: str, transcript: Transcript, *, issue: int | str, round: int |
     return body
 
 
+def headings(report: str) -> list[re.Match]:
+    """The report's `## ` headings, leaving out lines inside a fenced code block."""
+    found, fenced = [], False
+    for line in re.finditer(r"^.*$", report, re.MULTILINE):
+        if line.group(0).lstrip().startswith("```"):
+            fenced = not fenced
+        elif not fenced:
+            heading = re.match(r"##[ \t]+(.+?)[ \t]*$", line.group(0))
+            if heading:
+                found.append(HEADING.match(report, line.start()))
+    return found
+
+
+def fold(report: str, role: str) -> str:
+    """The report word for word, its lines before the first `## ` heading shown, and each section after
+    shown as written when the owner acts on it (OPEN_SECTIONS), folded behind a collapsed section named
+    by its heading otherwise. A heading inside a fenced code block is not a section."""
+    found = headings(report)
+    if not found:
+        return report
+    parts = [report[:found[0].start()].rstrip()]
+    for index, heading in enumerate(found):
+        end = found[index + 1].start() if index + 1 < len(found) else len(report)
+        name = heading.group(1).strip()
+        if name in OPEN_SECTIONS.get(role, ()):
+            parts.append(report[heading.start():end].rstrip())
+        else:
+            body = report[heading.end():end].strip()
+            parts.append(f"<details><summary>{name}</summary>\n\n{body}\n\n</details>")
+    return "\n\n".join(part for part in parts if part)
+
+
+def gate_line(gate: str) -> str:
+    """What the gate's log says of the tests: how many passed in the full suite and in the control room,
+    or that it skipped them for a small change. Only pytest's own summary lines count, the last two of
+    them, in the order the gate runs the suites: a count in prose, such as an earlier commit's, does not."""
+    if not gate.strip():
+        return "❔ The gate's log was not read"
+    if "small change, full test suite skipped" in gate or "pre-commit gate for a small change" in gate:
+        return "➖ The gate skipped the test suites: a small change"
+    runs = [line for line in gate.splitlines() if TEST_RUN.search(line)][-2:]
+    failed = [int(count) for line in runs for count in re.findall(r"\b(\d+) failed\b", line)]
+    passed = [int(found.group(1)) for line in runs for found in [re.search(r"\b(\d+) passed\b", line)] if found]
+    if any(failed):
+        return f"❌ {plural(sum(failed), 'test')} failed"
+    if not passed:
+        return "❔ No test count in the gate's log"
+    return f"✅ {passed[0]} tests passed" + (f", and {passed[1]} in the control room" if len(passed) > 1 else "")
+
+
+def check_lines(report: str, changed: list[Changed], gate: str = "") -> list[str]:
+    """A line per check for the owner: the tests, the visual check of a changed page, engine code,
+    results, and whether the change did what was asked. The judgements are the Reviewer's, the counts
+    the gate's and git's."""
+    paths = [item.path for item in changed]
+    lines = [gate_line(gate)]
+    if ui_pages(paths):
+        lines.append({"passed": "✅ Visual check passed: light, dark and mobile",
+                      "failed": "❌ Visual check failed"}.get(visual(report), "❔ Visual check not given"))
+    engine = [path for path in paths if ENGINE.search(path.replace("\\", "/"))]
+    lines.append(f"⚠️ Engine code changed: {plural(len(engine), 'file')}" if engine else "✅ No engine code changed")
+    lines.append({"none": "✅ No numerical impact", "as planned": "⚠️ Results moved, as planned",
+                  "not as planned": "❌ Results moved, not as planned"}.get(results_moved(report),
+                                                                          "❔ Results moved: not given"))
+    lines.append({"yes": "✅ Did all that was asked", "partly": "⚠️ Did part of what was asked",
+                  "no": "❌ Did not do what was asked"}.get(asked(report), "❔ Did what was asked: not given"))
+    return lines
+
+
+def state_for(report: str, changed: list[Changed], auto: bool) -> str:
+    """What happens next, as /factory's merge rules have it (SKILL.md, merge): a review that does not
+    pass stops; with approvals automatic, a low or medium risk change that touches no guardrail and none
+    of the gate's rules is merged once CI's gate is green, and any other is left to the owner."""
+    paths = [item.path for item in changed]
+    if verdict(report) == "CHANGES REQUESTED":
+        return "fix"
+    if not passes(report, bool(ui_pages(paths))):
+        return "stopped"
+    if not auto:
+        return "ready"
+    if risk(report) not in AUTOMATIC_RISKS:
+        return "owner"
+    if guarded(paths) or gate_rules(paths):
+        return "rules"
+    return "merging"
+
+
+def heading(report: str, state: str, reason: str = "") -> str:
+    found = VERDICT_WORDS.get(verdict(report), "NO VERDICT")
+    judged = f"{risk(report).capitalize()} risk" if risk(report) else "No risk given"
+    return f"### {found} · {judged} · " + STATES[state].format(reason=reason or UNSTATED)
+
+
+def restate(body: str, state: str, reason: str = "") -> str:
+    """A summary with what happened next in its head: merged, or stopped and why. The rest is unchanged.
+    Only an APPROVED summary can be merged."""
+    first, _, rest = body.partition("\n")
+    parts = first.split(" · ")
+    if not first.startswith("### ") or len(parts) < 3 or parts[0][4:] not in VERDICT_WORDS.values():
+        raise ValueError("not a Reviewer's summary")
+    if state == "merged" and parts[0][4:] != VERDICT_WORDS["APPROVE"]:
+        raise ValueError(f"only an APPROVED summary is restated as merged, not {parts[0][4:]}")
+    return " · ".join(parts[:2]) + " · " + STATES[state].format(reason=reason or UNSTATED) + "\n" + rest
+
+
+def owned(issue_json: dict | None, owner: str = "") -> list[dict]:
+    """The issue's comments, only the owner's when the owner is given: as for `next_step`, a marker in
+    anyone else's comment counts for nothing."""
+    return [item for item in (issue_json or {}).get("comments") or [] if not owner or login(item) == owner]
+
+
+def started(issue_json: dict | None, owner: str = "") -> datetime | None:
+    """When the factory first wrote on the issue."""
+    for item in owned(issue_json, owner):
+        if markers(item.get("body", "")) and item.get("createdAt"):
+            return datetime.fromisoformat(item["createdAt"])
+    return None
+
+
+def plan_link(issue_json: dict | None, owner: str = "") -> str:
+    links = [item.get("url", "") for item in owned(issue_json, owner)
+             if any(mark["role"] == "planner" for mark in markers(item.get("body", "")))]
+    return links[-1] if links else ""
+
+
 def summary(transcript: Transcript, *, issue: int | str, pr: int | str, round: int | str, sha: str, link: str,
-            changed: list[Changed], root: str | None = None) -> str:
-    """The Reviewer's summary for the issue, so the owner reads there how dangerous the change was and
-    whether it did what was asked. Every word but the headings and the counts is the Reviewer's own,
-    taken from its transcript; the findings stay on the pull request, behind the link. Raises WrongModel
-    as `comment` does, and Incomplete when the report lacks a line or section quoted here."""
+            changed: list[Changed], root: str | None = None, gate: str = "", issue_json: dict | None = None,
+            pr_json: dict | None = None, evidence: str = "", auto: bool = False, state: str = "",
+            reason: str = "", now: datetime | None = None, owner: str = "") -> str:
+    """The Reviewer's summary for the issue, short enough to read at a glance: the verdict, the risk and
+    what happens next; the Reviewer's one line; a line per check; the files, rows and time; links to the
+    plan, the build, the review and the evidence. The Reviewer's Summary, its check against the request
+    and git's file table follow, folded. Every judgement is the Reviewer's, taken from its transcript; the
+    findings stay on the pull request. Raises WrongModel as `comment` does, and Incomplete when the report
+    lacks a line or section quoted here."""
     expected = check_agent("change-reviewer", transcript)
     report = mask(transcript.report, root)
     ui = bool(ui_pages([item.path for item in changed]))
@@ -457,19 +619,26 @@ def summary(transcript: Transcript, *, issue: int | str, pr: int | str, round: i
     if missing:
         raise Incomplete(f"the report of transcript {transcript.agent_id} lacks " + ", ".join(missing))
     found = verdict(report)
-    table = ("| | |\n|---|---|\n"
-             f"| Verdict | **{found}** |\n"
-             f"| Did what was asked | {asked(report)} |\n"
-             f"| Risk | {risk(report)} |\n"
-             f"| Results moved | {results_moved(report) or 'not given'} |"
-             + (f"\n| Visual check | {visual(report)} |" if ui else ""))
+    state = state or state_for(report, changed, auto)
+    added = sum(item.added or 0 for item in changed)
+    removed = sum(item.removed or 0 for item in changed)
+    size = f"{plural(len(changed), 'file')} · +{added} / −{removed}"
+    begun = started(issue_json, owner)
+    if begun:
+        size += f" · {duration(int(((now or datetime.now(UTC)) - begun).total_seconds()))}"
+    links = [(name, url) for name, url in (("Plan", plan_link(issue_json, owner)),
+                                           ("Implementation", (pr_json or {}).get("url", "")),
+                                           ("Review", link), ("Evidence", evidence)) if url]
+    linked = " · ".join(f"[{name}]({url})" for name, url in links)
 
     def build(said: str, checked: str) -> str:
-        return (f"### Reviewer's summary · `{expected.model}` · issue #{issue} · pull request #{pr} · "
-                f"head {sha[:7]}\n\n{table}\n\n{said}\n\n#### Against the request\n\n{checked}\n\n"
-                f"#### What changed, as git counts it\n\n{size_table(changed, root)}\n\nThe full review, with "
-                f"its findings, grounds and action log: {link}\n\n<sub>Taken word for word from the report of "
-                f"agent <code>{transcript.agent_id}</code>; the files and rows are git's.</sub>\n\n"
+        return (f"{heading(report, state, reason)}\n\n{headline(report)}\n\n" + "\n".join(check_lines(report, changed, gate))
+                + f"\n\n{size}\n\n{linked}\n\n<details><summary>The Reviewer's summary and its check against the "
+                f"request</summary>\n\n{said}\n\n#### Against the request\n\n{checked}\n\n</details>\n\n"
+                f"<details><summary>What changed, as git counts it</summary>\n\n{size_table(changed, root)}\n\n"
+                f"</details>\n\n<sub>Reviewer `{expected.model}` · agent <code>{transcript.agent_id}</code> · "
+                f"pull request #{pr} · head {sha[:7]}. The verdict, risk, judgements and sentences are the "
+                f"Reviewer's, word for word; the test counts are the gate's, the files and rows git's.</sub>\n\n"
                 f"{marker('review-summary', issue, round, sha, found, risk=risk(report))}\n")
 
     said, checked = section(report, "Summary"), section(report, "Against the request")
@@ -479,6 +648,14 @@ def summary(transcript: Transcript, *, issue: int | str, pr: int | str, round: i
         marked = "\n\n[cut to fit GitHub's limit]"
         body = build(*(text if len(text) <= room else text[:room] + marked for text in (said, checked)))
     return body
+
+
+def evidence(*, issue: int | str, round: int | str, sha: str, gate: str, visual: str = "") -> str:
+    """What the review rests on besides the code, for the owner: the gate the head passed, in the hook's
+    own words, and for a change to a page the visual check's summary."""
+    return (f"### Evidence · issue #{issue} · head {sha[:7]}\n\n#### The gate\n\n```\n{mask(gate).strip()}\n```"
+            + (f"\n\n{mask(visual).strip()}" if visual.strip() else "")
+            + f"\n\n{marker('evidence', issue, round, sha)}\n")
 
 
 def note(text: str, *, issue: int | str, round: int | str = 0, sha: str = "") -> str:
@@ -681,10 +858,32 @@ def main(argv: list[str] | None = None) -> int:
     summed.add_argument("--sha", required=True)
     summed.add_argument("--link", required=True, help="the link to the Reviewer's comment on the pull request")
     summed.add_argument("--numstat", required=True, help="git diff --numstat of the change")
+    summed.add_argument("--gate", help="the gate the head passed ($C/gate.txt), for the test counts")
+    summed.add_argument("--issue-json", help="gh issue view N --json ... output, for the plan's link and the time")
+    summed.add_argument("--pr-json", help="gh pr view ... --json ... output, for the pull request's link")
+    summed.add_argument("--evidence", default="", help="the link to the evidence comment on the pull request")
+    summed.add_argument("--owner", default="", help="the repository owner: only their comments time and link it")
+    summed.add_argument("--auto", action="store_true", help="approvals are automatic for this issue")
+    summed.add_argument("--state", choices=sorted(STATES), help="what happens next, if not as the merge rules say")
+    summed.add_argument("--reason", default="", help="why it stopped, with --state stopped")
     summed.add_argument("--root")
     summed.add_argument("--projects")
     summed.add_argument("--session")
     summed.add_argument("--out", required=True)
+
+    shown = commands.add_parser("evidence", help="the evidence comment: the gate and the visual check")
+    shown.add_argument("--issue", required=True)
+    shown.add_argument("--round", default="1")
+    shown.add_argument("--sha", required=True)
+    shown.add_argument("--gate", required=True)
+    shown.add_argument("--visual", help="the visual check's checks.md, for a change to a page")
+    shown.add_argument("--out", required=True)
+
+    again = commands.add_parser("restate", help="a kept summary, with what happened next in its head")
+    again.add_argument("--in", dest="source", required=True)
+    again.add_argument("--state", required=True, choices=("merged", "stopped"))
+    again.add_argument("--reason", default="")
+    again.add_argument("--out", required=True)
 
     told = commands.add_parser("report", help="an agent's report alone")
     told.add_argument("--agent-id", required=True)
@@ -753,9 +952,18 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "summary":
         transcript = read_transcript(find_transcript(args.agent_id, projects, args.session))
         changed = diff_size(Path(args.numstat).read_text(encoding="utf-8"))
+
+        def read(path: str | None, as_json: bool = False):
+            if not path:
+                return None if as_json else ""
+            text = Path(path).read_text(encoding="utf-8")
+            return json.loads(text) if as_json else text
+        state = args.state or state_for(transcript.report, changed, args.auto)
         try:
             body = summary(transcript, issue=args.issue, pr=args.pr, round=args.round, sha=args.sha, link=args.link,
-                           changed=changed, root=args.root)
+                           changed=changed, root=args.root, gate=read(args.gate),
+                           issue_json=read(args.issue_json, True), pr_json=read(args.pr_json, True),
+                           evidence=args.evidence, state=state, reason=args.reason, owner=args.owner)
         except WrongModel as exc:
             print(f"refused: {exc}", file=sys.stderr)
             return 3
@@ -764,7 +972,19 @@ def main(argv: list[str] | None = None) -> int:
             return 4
         write(args.out, body)
         print(json.dumps({"verdict": verdict(transcript.report), "risk": risk(transcript.report),
-                          "asked": asked(transcript.report), "files": len(changed), "characters": len(body)}))
+                          "asked": asked(transcript.report), "state": state, "files": len(changed),
+                          "characters": len(body)}))
+    elif args.command == "evidence":
+        page_check = Path(args.visual).read_text(encoding="utf-8") if args.visual else ""
+        write(args.out, evidence(issue=args.issue, round=args.round, sha=args.sha,
+                                 gate=Path(args.gate).read_text(encoding="utf-8"), visual=page_check))
+    elif args.command == "restate":
+        try:
+            body = restate(Path(args.source).read_text(encoding="utf-8"), args.state, args.reason)
+        except ValueError as exc:
+            print(f"refused: {exc}", file=sys.stderr)
+            return 4
+        write(args.out, body)
     elif args.command == "report":
         write(args.out, read_transcript(find_transcript(args.agent_id, projects, args.session)).report + "\n")
     elif args.command == "note":
