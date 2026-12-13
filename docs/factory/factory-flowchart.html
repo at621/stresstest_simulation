@@ -119,7 +119,7 @@
 
   <div class="head">
     <h1>How the software factory works</h1>
-    <p>One change, from your idea to <code>main</code>. One Claude Code session on your PC drives three agents and does all the writing to git and GitHub.
+    <p>One change, from your idea to <code>main</code>. One Claude Code session on your PC drives three agents, and it alone commits, pushes and posts on GitHub.
       GitHub holds the state (labels, comments, the pull request), so a run can stop and pick up again. You act only at the blue steps. Details: <code>docs/factory/README.md</code>.</p>
   </div>
 
@@ -145,30 +145,30 @@
   <div class="phase last" style="left:1060px;top:108px;width:491px"><i>4</i>BUILD</div>
 
   <div class="lane"     style="top:130px;height:106px"><div class="lab"><b>You</b><span>VS Code and github.com</span></div></div>
-  <div class="lane alt" style="top:236px;height:160px"><div class="lab"><b>Claude Code session</b><span>on your PC, run by <code>/factory</code>; the only one that writes to git and GitHub</span></div></div>
+  <div class="lane alt" style="top:236px;height:160px"><div class="lab"><b>Claude Code session</b><span>on your PC, run by <code>/factory</code>. It alone commits, pushes and posts on GitHub</span></div></div>
   <div class="lane"     style="top:396px;height:108px"><div class="lab"><b>Agents</b><span>work in the issue's own worktree under <code>C:/tmp/factory/</code></span></div></div>
   <div class="lane alt" style="top:504px;height:86px"><div class="lab"><b>GitHub</b><span>issue, pull request, CI, protected main</span></div></div>
   <div class="band-edge" style="top:108px;height:482px"></div>
 
   <div class="n term" id="start" style="left:165px;top:158px;width:140px;height:50px"><b>/factory new &lsaquo;idea&rsaquo;</b>you, in Claude Code</div>
   <div class="n dec"  id="file"  style="left:335px;top:142px;width:140px;height:84px">File this issue?</div>
-  <div class="n"      id="draft" style="left:165px;top:262px;width:140px;height:112px"><b>Draft the issue</b>Reads <code>CLAUDE.md</code>, <code>TODO.md</code> and the form; asks you what it cannot find, two rounds at most; checks the draft</div>
+  <div class="n"      id="draft" style="left:165px;top:262px;width:140px;height:112px"><b>Draft the issue</b>Reads <code>CLAUDE.md</code>, <code>TODO.md</code> and the form. Asks you what it cannot find, two rounds at most, then checks the draft</div>
   <div class="n gh"   id="form"  style="left:165px;top:514px;width:140px;height:66px"><b>Or file it yourself</b>with the form &ldquo;Change request&rdquo;, then <code>/factory N</code></div>
   <div class="n gh"   id="issue" style="left:330px;top:512px;width:150px;height:72px"><b>Issue #N &middot; label plan</b>What, Why, Kind, Results, IDs, Done when, Out of scope, Approvals</div>
 
-  <div class="n"      id="wt"      style="left:530px;top:300px;width:160px;height:76px"><b>Prepare</b>A worktree on <code>factory/issue-N</code> from <code>origin/main</code>; checks the issue has every field</div>
-  <div class="n opus" id="planner" style="left:530px;top:404px;width:160px;height:96px"><b>Planner<span class="badge">Opus 5.5</span></b>Reads only. Sorts the change: small, major, local-only or needs-owner; scope, files, tests to write first, results expected to move, questions</div>
+  <div class="n"      id="wt"      style="left:530px;top:300px;width:160px;height:76px"><b>Prepare</b>A worktree on <code>factory/issue-N</code> from <code>origin/main</code>. Checks the issue has every field</div>
+  <div class="n opus" id="planner" style="left:530px;top:404px;width:160px;height:96px"><b>Planner<span class="badge">Opus 5.5</span></b>Reads only. Sorts the change as small, major, local-only or needs-owner. Gives the scope, files, tests to write first, results expected to move, questions</div>
 
   <div class="n dec"  id="sort"    style="left:725px;top:296px;width:140px;height:84px">Small or major?</div>
   <div class="n stop" id="stop1"   style="left:730px;top:246px;width:130px;height:32px">needs-owner: stops</div>
   <div class="n dec"  id="auto"    style="left:895px;top:296px;width:140px;height:84px">Approvals automatic?</div>
   <div class="n you"  id="approve" style="left:885px;top:142px;width:160px;height:86px"><b>Approve the plan</b>Read the plan comment, add the label <code>build</code>, run <code>/factory N</code> again. Or comment, and it plans again</div>
 
-  <div class="n"      id="baserun" style="left:1075px;top:300px;width:150px;height:76px"><b>Base run</b>The engine at the base, for the Reviewer to compare; skipped for a small change</div>
-  <div class="n son"  id="builder" style="left:1075px;top:404px;width:160px;height:96px"><b>Builder<span class="badge">Sonnet 5.5</span></b>Edits only its worktree: tests first, seen failing, then the code; runs the checks; compares a run with the base run</div>
+  <div class="n"      id="baserun" style="left:1075px;top:300px;width:150px;height:76px"><b>Base run</b>The engine at the base, for the Reviewer to compare. Skipped for a small change</div>
+  <div class="n son"  id="builder" style="left:1075px;top:404px;width:160px;height:96px"><b>Builder<span class="badge">Sonnet 5.5</span></b>Edits only its worktree. Tests first, seen failing, then the code. Runs the checks and compares a run with the base run</div>
   <div class="n con"  id="conB1"   style="left:1028px;top:458px;width:24px;height:24px">B</div>
   <div class="cap" style="left:1006px;top:486px;width:70px;text-align:center">from review</div>
-  <div class="n"      id="commit"  style="left:1270px;top:322px;width:160px;height:64px"><b>Check and commit</b>Edits inside the worktree, no guardrail file; the pre-commit hook runs the full gate, ~7 min</div>
+  <div class="n"      id="commit"  style="left:1270px;top:322px;width:160px;height:64px"><b>Check and commit</b>Edits inside the worktree, no guardrail file. The pre-commit hook runs the full gate, ~7 min</div>
   <div class="n dec"  id="gate"    style="left:1285px;top:240px;width:130px;height:60px">Gate passed?</div>
   <div class="n"      id="push"    style="left:1450px;top:240px;width:101px;height:64px"><b>Push</b>and open the pull request</div>
   <div class="n con"  id="conA1"   style="left:1516px;top:340px;width:24px;height:24px">A</div>
@@ -189,19 +189,19 @@
   <div class="cap" style="left:150px;top:797px;width:50px;text-align:center">from build</div>
   <div class="n term" id="prN"     style="left:190px;top:647px;width:200px;height:48px"><b>Any other pull request</b><span><code style="color:#fff">/factory pr N</code>: same review, no fix loop</span></div>
   <div class="n"      id="headrun" style="left:205px;top:730px;width:170px;height:102px"><b>Head run and evidence</b>A run at the head, unless small. For a changed page: screenshots in light, dark and mobile views, and the colours the browser measures</div>
-  <div class="n opus" id="reviewer" style="left:415px;top:852px;width:200px;height:76px"><b>Reviewer<span class="badge">Opus 5.5</span></b><code>change-reviewer</code>, reads only: opens every screenshot, compares the runs; APPROVE or CHANGES REQUESTED, with the risk</div>
-  <div class="n"      id="post"    style="left:650px;top:730px;width:170px;height:102px"><b>Post the verdict</b>The Reviewer's comment and the status <code>factory-review</code> on the pull request; a short summary on the issue</div>
+  <div class="n opus" id="reviewer" style="left:415px;top:849px;width:200px;height:82px"><b>Reviewer<span class="badge">Opus 5.5</span></b><code>change-reviewer</code>, reads only. Opens every screenshot and compares the runs. APPROVE or CHANGES REQUESTED, with the risk</div>
+  <div class="n"      id="post"    style="left:650px;top:730px;width:170px;height:102px"><b>Post the verdict</b>The Reviewer's comment and the status <code>factory-review</code> on the pull request, and a short summary on the issue</div>
   <div class="n dec"  id="pass"    style="left:860px;top:739px;width:140px;height:84px">Approved?</div>
   <div class="n con"  id="conB2"   style="left:918px;top:878px;width:24px;height:24px">B</div>
   <div class="cap" style="left:950px;top:879px;width:210px">back to the Builder: two rounds at most,<br>then the label <b>needs-human</b> stops it</div>
 
-  <div class="n gh"   id="pr2"     style="left:205px;top:948px;width:490px;height:58px"><b>Pull request</b>The evidence comment, the Reviewer's comment and the status <code>factory-review</code>; CI runs the check <code>gate</code> on Linux: the O1 check, ruff, the import rules, all tests, the control room's tests</div>
+  <div class="n gh"   id="pr2"     style="left:205px;top:948px;width:490px;height:58px"><b>Pull request</b>The evidence comment, the Reviewer's comment and the status <code>factory-review</code>. CI runs the check <code>gate</code> on Linux: the O1 check, ruff, the import rules, all tests, the control room's tests</div>
   <div class="n gh"   id="issue2"  style="left:715px;top:948px;width:150px;height:58px"><b>Issue #N</b>the short summary, with links to every report</div>
 
   <div class="n dec"  id="merge"   style="left:1040px;top:735px;width:150px;height:92px">Merge auto&shy;matically?</div>
   <div class="n you"  id="youmerge" style="left:1300px;top:638px;width:170px;height:70px"><b>Read and merge</b>on GitHub, once <code>gate</code> and <code>factory-review</code> are green</div>
   <div class="n"      id="sesmerge" style="left:1225px;top:745px;width:130px;height:72px"><b>The session merges</b>after CI's <code>gate</code> passes on the head</div>
-  <div class="n gh"   id="main"    style="left:1225px;top:948px;width:215px;height:58px"><b>main</b>A merge commit; the issue closes. Protected: a pull request, <code>gate</code> and <code>factory-review</code></div>
+  <div class="n gh"   id="main"    style="left:1225px;top:948px;width:215px;height:58px"><b>main</b>A merge commit, and the issue closes. Protected by <code>gate</code> and <code>factory-review</code></div>
   <div class="n term" id="end"     style="left:1458px;top:957px;width:93px;height:40px"><b>Done</b><span>then <code style="color:#fff">git pull</code></span></div>
 
   <svg class="edges" id="edges" width="1587" height="1122">
@@ -213,8 +213,8 @@
   </svg>
 
   <div class="foot">
-    <div><b class="t">It merges by itself only when</b>you chose automatic approvals; the Reviewer approves, finds it did what was asked, judges the risk low or medium and results moved only as planned; CI's <code>gate</code> is green; <code>main</code> has not moved since the review; and no guardrail or gate rule changed.</div>
-    <div><b class="t">Guardrails</b>The agents never run <code>gh</code> or a git command that writes. The Builder edits only inside its worktree, and the session checks that after every round. Nobody edits <code>docs/spec/</code>, <code>inputs/&lt;hash&gt;/</code> or <code>runs/&lt;run_id&gt;/</code>. Every commit passes the full gate.</div>
+    <div><b class="t">It merges by itself only when</b>you chose automatic approvals, and the Reviewer approves, finds it did what was asked, and judges the risk low or medium with results moved only as planned. CI's <code>gate</code> must be green, <code>main</code> unmoved since the review, and no guardrail or gate rule changed.</div>
+    <div><b class="t">Guardrails</b>The Builder writes code and tests only inside its worktree, and the session checks that after every round. The agents never run <code>gh</code>, and of git only commands that read: the session alone commits, pushes and posts. Nobody edits <code>docs/spec/</code>, <code>inputs/&lt;hash&gt;/</code> or <code>runs/&lt;run_id&gt;/</code>. Every commit passes the full gate.</div>
     <div><b class="t">No model reviews code it wrote</b>The Planner and the Reviewer run on Opus 5.5, the Builder on Sonnet 5.5. Each comment is built from the agent's own transcript, word for word, and is refused if the transcript shows another model.</div>
     <div><b class="t">Stays with you</b>A new input set (sort local-only), a change to <code>.claude/</code>, <code>.github/</code>, the git hooks or a <code>CLAUDE.md</code>: use <code>/improve</code>. A high-risk change is always merged by you. The labels <b>needs-owner</b> and <b>needs-human</b> stop a run until you act.</div>
   </div>
