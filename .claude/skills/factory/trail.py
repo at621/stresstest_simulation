@@ -900,8 +900,9 @@ def next_step(issue: dict, pr: dict | None, owner: str, auto: bool = False, behi
     if not pr or pr.get("state") == "CLOSED":
         if moves_results(plan):
             for other in rivals(issue, others, owner):
-                if "build" not in labels_of(other) or not moves_results(latest_plan(other, owner)):
-                    continue
+                held = labels_of(other)
+                if "build" not in held or held & set(STOP_LABELS) or not moves_results(latest_plan(other, owner)):
+                    continue  # a stopped issue waits for the owner and holds nothing
                 mine, theirs = bool(reserved(issue, owner)), bool(reserved(other, owner))
                 if (theirs and not mine) or (theirs == mine and other.get("number", 0) < issue.get("number", 0)):
                     return "wait", (f"issue #{other.get('number')} also moves results; one at a time: run "

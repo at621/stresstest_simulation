@@ -125,7 +125,7 @@ Main has moved past the head: the head was built and reviewed against a main tha
    > <the `other` files, one per line> <`$C/issue.md`> <`$C/plan.md`>
 
    Then `$T comment --role builder --agent-id <agent id> --issue N --round refresh-K --root $W --out $C/refresh-K.md`, with `outside` and `BLOCKED` handled as in [build](#build) step 3, and `gh pr comment <pr> --body-file $C/refresh-K.md`.
-5. If `generated` is not empty: `cd $W && git checkout --theirs -- <each file>`, then `cd $W && uv run python -m tests.traceability`, which writes them again from the merged code and tests.
+5. If `generated` is not empty: `cd $W && git checkout --theirs -- <each file>`. Then, after every refresh, conflict or not: `cd $W && uv run python -m tests.traceability`, which writes the traceability matrix and the source register again from the merged code and tests; both sides may have changed them where git joins them cleanly, and a stale file fails the gate.
 6. `cd $W && git add -A`, `cd $W && git diff --cached --name-only > $C/changed.txt`, `$T paths --files $C/changed.txt --root $W`. If `markers` is not empty, conflict markers are left: `cd $W && git merge --abort`, post a note naming the files, add `needs-human`, stop.
 7. Write `$C/commit.txt`: `Merge main into factory/issue-N`, a blank line, `Factory: issue #N, refresh K.`, and, if the Builder resolved files, a blank line and `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`. Commit **in the background** as in [build](#build) step 5. If the hook refuses it, send the Builder the failure once (step 4, with the gate's failure in place of the conflicts) and commit again; the second time, post a note with the failure, add `needs-human`, stop. Write `$C/gate.txt` as in build step 7.
 8. `cd $W && git merge-base origin/main HEAD > $C/base.txt`. Unless the change is small, make a new **base run** on that commit: `cd $W && git checkout --detach <base>`, the run, `cd $W && git checkout factory/issue-N`; write its folder to `$C/base-run.txt`.
@@ -161,7 +161,7 @@ Every check must hold. If one fails, post a note naming it; if the review kept i
 3. `git fetch origin` and `cd $W && git merge-base --is-ancestor origin/main HEAD`: main has not moved since the review.
 4. CI's `gate` passed on the head: `gh run list --branch factory/issue-N --event pull_request --json databaseId,headSha,status,conclusion` until a run for the head appears, then `gh run watch <id> --exit-status --interval 60` **in the background**.
 
-Then `gh pr merge <pr> --merge`. If the issue has no Reviewer's summary for this head yet (a `review-summary` marker with its `sha`; one is there when approvals became automatic after the review), post the kept summary with the merge in its head: `$T restate --in $C/summary-R.md --state merged --out $C/summary-final.md`, then `gh issue comment N --body-file $C/summary-final.md`. Then [clean up](#clean-up).
+Then, just before merging, `git fetch origin` and `cd $W && git merge-base --is-ancestor origin/main HEAD` once more: another session may have merged during the CI watch. If main has moved, `gh issue edit N --remove-label merging`, post a note ("Main moved during the merge checks: the next /factory N refreshes the branch."), and end; do not add `needs-human`. Otherwise `gh pr merge <pr> --merge`. If the issue has no Reviewer's summary for this head yet (a `review-summary` marker with its `sha`; one is there when approvals became automatic after the review), post the kept summary with the merge in its head: `$T restate --in $C/summary-R.md --state merged --out $C/summary-final.md`, then `gh issue comment N --body-file $C/summary-final.md`. Then [clean up](#clean-up).
 
 ## Clean up
 
@@ -173,7 +173,7 @@ Each issue has its own worktree and session, so issues build side by side. Four 
 
 - **Refresh.** Once main has moved past a head, `next` gives [refresh](#refresh) in place of `review`, `ready` or `merge`: what is reviewed and merged always contains the main it lands on.
 - **One merge at a time.** The label `merging` is the lock: `next` gives `wait` for an approved head while another issue carries it. A label left by a session that stopped is removed by the owner.
-- **One change that moves results at a time.** A plan whose `**Results**` line does not say "must not move", and is not small, holds the lane: `next` gives `wait` in place of `build` while another issue with the label `build` holds it. The one that reserved its numbers first goes first, else the lower number.
+- **One change that moves results at a time.** A plan whose `**Results**` line does not say "must not move", and is not small, holds the lane: `next` gives `wait` in place of `build` while another issue with the label `build` holds it. An issue that has reserved its numbers goes before one that has not; between two alike, the lower number. An issue stopped with `needs-owner` or `needs-human` holds nothing; to free the lane from any other, the owner removes its label `build`.
 - **Reserved numbers.** Each issue reserves a block of assumption and conflict numbers when its build starts (`$T ids`), and the Builder uses only those. Numbers left unused stay as gaps.
 
 ## pr N: review any pull request

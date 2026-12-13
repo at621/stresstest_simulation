@@ -690,6 +690,14 @@ def test_only_one_issue_that_moves_results_is_built_at_a_time(trail):
     assert trail.next_step(started, None, OWNER, others=[twelve])[0] == "build"
 
 
+@pytest.mark.parametrize("label", ["needs-owner", "needs-human"])
+def test_a_stopped_issue_does_not_hold_the_lane(trail, label):
+    """An issue that waits for the owner would otherwise hold every other change that moves results."""
+    fourteen = issue(["build"], [moving_plan(trail, 14)], number=14)
+    stopped = issue(["build", label], [moving_plan(trail, 12)])
+    assert trail.next_step(fourteen, None, OWNER, others=[stopped])[0] == "build"
+
+
 @pytest.mark.parametrize("mine, theirs, labels", [("fixed", "move", ("build",)), ("move", "fixed", ("build",)),
                                                    ("move", "move", ("plan",))])
 def test_an_issue_that_keeps_results_or_a_plan_not_yet_approved_holds_nothing(trail, mine, theirs, labels):
