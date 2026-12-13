@@ -28,10 +28,17 @@ Used by the /factory skill (SKILL.md beside this file). Standard library only; r
 - `paths`: of the files a pull request changes, those that are guardrails or locked, those that set
   the gate's own rules, whether the change is small as the commit hook counts it, and the pages it
   changes (`ui`), which `visual.py` beside this file screenshots for the Reviewer.
-- `next`: the next step for an issue, from the issue and its pull request as `gh` gives them.
+  With `--root`, it also lists the files that still hold git's conflict markers.
+- `conflicts`: the files a merge of main left in conflict, sorted into those regenerated, guardrails and
+  gate rules (the run stops), and the rest, which the Builder resolves.
+- `ids`: the block of assumption and conflict numbers an issue reserves, above the highest in
+  docs/assumptions.md and every other open issue's block, or the block it reserved already.
+- `next`: the next step for an issue, from the issue and its pull request as `gh` gives them, whether
+  main has moved past the head (`--behind`), and the other open issues with the label build (`--others`).
 
 Every comment ends in a hidden marker, `<!-- factory:role=... issue=... round=... sha=... verdict=...
-sort=... -->`. Only markers in comments written by the repository owner count, and an agent's own
+sort=... -->`; a plan's marker adds whether results move (`results=`), and a reservation the numbers
+it holds (`ids=`). Only markers in comments written by the repository owner count, and an agent's own
 text never carries one: `<!--` in it is shown, not hidden.
 """
 
@@ -116,6 +123,15 @@ ROOM_PAGE = re.compile(r"^control_room/(?!test_[^/]*\.py$|README\.md$)[^/]+$")
 DOCS_PAGE = re.compile(r"^docs/(?!spec/).+\.html?$", re.IGNORECASE)
 # The engine and the one-off steps: a change here can move a result.
 ENGINE = re.compile(r"^(?:src/stress|foundation)/")
+# Files code writes from the rest of the repository: a conflict in them is never resolved by hand, but
+# regenerated (`uv run python -m tests.traceability`).
+GENERATED = re.compile(r"^docs/(?:traceability/traceability-matrix|source-register/source-register)\.md$")
+# The lines git leaves where a merge conflicts. Its `=======` line is left out: a Markdown heading uses it.
+CONFLICT_MARKER = re.compile(r"^(?:<{7}|>{7})(?: |$)", re.MULTILINE)
+# An assumption or conflict row of docs/assumptions.md, and a block of them reserved by an issue.
+ID_ROW = re.compile(r"^\|\s*([AC])(\d+)\s*\|", re.MULTILINE)
+ID_BLOCK = re.compile(r"([AC])(\d+)-[AC](\d+)")
+ID_SIZES = {"A": 3, "C": 2}  # numbers each issue reserves; any left unused stay as gaps
 # A line pytest prints at the end of a run: "1062 passed, 7 warnings in 314.06s (0:05:14)".
 TEST_RUN = re.compile(r"\b\d+ (?:passed|failed)\b.*\bin [\d.]+s\b")
 UNSTATED = "see the notes on the pull request"
@@ -310,6 +326,14 @@ def results_moved(report: str) -> str:
     return field(report, "Results moved").lower()
 
 
+def plan_results(report: str, sort: str) -> str:
+    """`fixed` when the Planner's plan says results must not move, or the change is small; otherwise
+    `move`. A plan that does not say is taken to move them, so it holds the lane for such changes."""
+    if sort == "small" or field(report, "Results").lower().startswith("must not move"):
+        return "fixed"
+    return "move"
+
+
 def choice(report: str, name: str, allowed: tuple[str, ...]) -> str:
     """The first word of a 'NAME: value' line, if it is one of the allowed values; otherwise ""."""
     words = field(report, name).lower().split()
@@ -399,9 +423,10 @@ def size_table(changed: list[Changed], root: str | None = None, most: int = 200)
 
 
 def marker(role: str, issue: int | str, round: int | str, sha: str = "", verdict: str = "",
-           sort: str = "", risk: str = "") -> str:
+           sort: str = "", risk: str = "", results: str = "", ids: str = "") -> str:
+    extra = (f" results={results}" if results else "") + (f" ids={ids}" if ids else "")
     return (f"<!-- factory:role={role} issue={issue} round={round} sha={sha} "
-            f"verdict={verdict.replace(' ', '_')} sort={sort} risk={risk} -->")
+            f"verdict={verdict.replace(' ', '_')} sort={sort} risk={risk}{extra} -->")
 
 
 def markers(text: str) -> list[dict]:
@@ -410,7 +435,7 @@ def markers(text: str) -> list[dict]:
         values = dict(part.split("=", 1) for part in body.split() if "=" in part)
         values["verdict"] = values.get("verdict", "").replace("_", " ")
         found.append({key: values.get(key, "") for key in ("role", "issue", "round", "sha", "verdict", "sort",
-                                                         "risk")})
+                                                         "risk", "results", "ids")})
     return found
 
 
@@ -447,8 +472,9 @@ def comment(role: str, transcript: Transcript, *, issue: int | str, round: int |
     found = verdict(report) if role == "change-reviewer" else ""
     judged = risk(report) if role == "change-reviewer" else ""
     sort = field(report, "SORT").lower() if role == "planner" else ""
+    moves = plan_results(report, sort) if role == "planner" else ""
     tail = (f"\n\n<sub>Agent <code>{transcript.agent_id}</code> · model read from its transcript · "
-            f"{duration(transcript.seconds)}</sub>\n\n{marker(role, issue, round, sha, found, sort, judged)}\n")
+            f"{duration(transcript.seconds)}</sub>\n\n{marker(role, issue, round, sha, found, sort, judged, moves)}\n")
     rows = action_rows(transcript.calls, root)
     counts = {}
     for name, _ in transcript.calls:
@@ -658,9 +684,10 @@ def evidence(*, issue: int | str, round: int | str, sha: str, gate: str, visual:
             + f"\n\n{marker('evidence', issue, round, sha)}\n")
 
 
-def note(text: str, *, issue: int | str, round: int | str = 0, sha: str = "") -> str:
-    """A comment from the orchestrator, the /factory session itself."""
-    return f"### Orchestrator · issue #{issue}\n\n{mask(text)}\n\n{marker('orchestrator', issue, round, sha)}\n"
+def note(text: str, *, issue: int | str, round: int | str = 0, sha: str = "", ids: str = "") -> str:
+    """A comment from the orchestrator, the /factory session itself; with `ids`, the issue's reservation."""
+    tail = marker("orchestrator", issue, round, sha, ids=ids)
+    return f"### Orchestrator · issue #{issue}\n\n{mask(text)}\n\n{tail}\n"
 
 
 # --- the issue and the changed files ---------------------------------------------------------------
@@ -761,6 +788,26 @@ def small(paths: list[str]) -> bool:
     return bool(paths) and all(SMALL.search(path.replace("\\", "/")) for path in paths)
 
 
+def conflicts(paths: list[str]) -> dict[str, list[str]]:
+    """The files a merge of main left in conflict: those code regenerates, the guardrails and gate rules
+    (the run stops for the owner), and the rest, for the Builder."""
+    paths = [path.replace("\\", "/") for path in paths]
+    generated = [path for path in paths if GENERATED.search(path)]
+    held = [path for path in paths if path not in generated and (guarded([path]) or gate_rules([path]))]
+    return {"generated": generated, "guarded": held,
+            "other": [path for path in paths if path not in generated and path not in held]}
+
+
+def conflict_markers(paths: list[str], root: str | Path) -> list[str]:
+    """The files, under `root`, that still hold a line git writes where a merge conflicts."""
+    left = []
+    for path in paths:
+        target = Path(root) / path
+        if target.is_file() and CONFLICT_MARKER.search(target.read_bytes().decode("utf-8", errors="ignore")):
+            left.append(path)
+    return left
+
+
 def ui_pages(paths: list[str]) -> list[str]:
     """The pages a change touches, as visual.py takes them: `control_room` for the control room, and
     each changed HTML page under docs/ by its path."""
@@ -775,10 +822,57 @@ def login(item: dict) -> str:
     return ((item or {}).get("author") or {}).get("login", "")
 
 
-def next_step(issue: dict, pr: dict | None, owner: str, auto: bool = False) -> tuple[str, str]:
+def labels_of(issue: dict) -> set[str]:
+    return {label.get("name", "") for label in issue.get("labels") or []}
+
+
+def latest_plan(issue: dict, owner: str) -> dict | None:
+    """The marker of the issue's latest plan, from the owner's comments."""
+    plans = [mark for item in owned(issue, owner) for mark in markers(item.get("body", ""))
+             if mark["role"] == "planner"]
+    return plans[-1] if plans else None
+
+
+def moves_results(plan: dict | None) -> bool:
+    """A plan made before plans said whether results move counts as moving them, unless it is small."""
+    return bool(plan) and (plan["results"] == "move" or (not plan["results"] and plan["sort"] != "small"))
+
+
+def reserved(issue: dict, owner: str) -> str:
+    """The block of assumption and conflict numbers the issue reserved, or ""."""
+    blocks = [mark["ids"] for item in owned(issue, owner) for mark in markers(item.get("body", ""))
+              if mark["role"] == "orchestrator" and mark["ids"]]
+    return blocks[-1] if blocks else ""
+
+
+def rivals(issue: dict, others: list[dict], owner: str) -> list[dict]:
+    """The other open issues the owner filed: markers count only on those."""
+    return [other for other in others or [] if login(other) == owner and other.get("number") != issue.get("number")
+            and other.get("state", "OPEN") != "CLOSED"]
+
+
+def next_ids(assumptions: str, others: list[dict], owner: str) -> str:
+    """The next free block: above the highest number in docs/assumptions.md and in every block an open
+    issue of the owner's reserved."""
+    highest = {"A": 0, "C": 0}
+    for kind, number in ID_ROW.findall(assumptions):
+        highest[kind] = max(highest[kind], int(number))
+    for other in others or []:
+        if login(other) != owner:
+            continue
+        for kind, _, last in ID_BLOCK.findall(reserved(other, owner)):
+            highest[kind] = max(highest[kind], int(last))
+    return ",".join(f"{kind}{highest[kind] + 1}-{kind}{highest[kind] + size}" for kind, size in ID_SIZES.items())
+
+
+def next_step(issue: dict, pr: dict | None, owner: str, auto: bool = False, behind: bool = False,
+              others: list[dict] | None = None) -> tuple[str, str]:
     """What /factory does next for this issue. `issue` is `gh issue view N --json
     number,title,body,labels,author,state,comments`; `pr` is `gh pr view factory/issue-N --json
-    number,state,headRefOid,author,body,comments`, or None when there is none."""
+    number,state,headRefOid,author,body,comments`, or None when there is none. `behind` is true when main
+    has moved past the pull request's head; `others` is `gh issue list --state open --label build --json
+    number,labels,author,state,comments`: the issues that hold the merge lock or the lane for changes
+    that move results."""
     if login(issue) != owner:
         return "refuse", f"issue #{issue.get('number')} was filed by {login(issue) or 'someone else'}, not by {owner}"
     labels = {label.get("name", "") for label in issue.get("labels") or []}
@@ -804,15 +898,27 @@ def next_step(issue: dict, pr: dict | None, owner: str, auto: bool = False) -> t
         return ("approve", "approvals are automatic") if auto else ("wait", "add the label build to approve the plan")
 
     if not pr or pr.get("state") == "CLOSED":
+        if moves_results(plan):
+            for other in rivals(issue, others, owner):
+                if "build" not in labels_of(other) or not moves_results(latest_plan(other, owner)):
+                    continue
+                mine, theirs = bool(reserved(issue, owner)), bool(reserved(other, owner))
+                if (theirs and not mine) or (theirs == mine and other.get("number", 0) < issue.get("number", 0)):
+                    return "wait", (f"issue #{other.get('number')} also moves results; one at a time: run "
+                                    f"/factory {issue.get('number')} again once it is merged")
         return "build", "the plan is approved and there is no open pull request"
     texts = [pr.get("body", "")] if login(pr) == owner else []
     texts += [item.get("body", "") for item in pr.get("comments") or [] if login(item) == owner]
     reviews = [mark for text in texts for mark in markers(text) if mark["role"] == "change-reviewer"]
     head = pr.get("headRefOid", "")
     current = [mark for mark in reviews if mark["sha"] == head]
+    stale = ("refresh", (f"main has moved past head {head[:7]}: bring main into the branch, then gate and "
+                         "review it again"))
     if not current:
-        return "review", f"head {head[:7]} has no review yet"
+        return stale if behind else ("review", f"head {head[:7]} has no review yet")
     if current[-1]["verdict"] == "APPROVE":
+        if behind:
+            return stale
         auto = auto or "auto" in labels or automatic(parse_issue(issue.get("body", "")))
         if not auto:
             return "ready", "the head is approved: merge it on GitHub"
@@ -820,6 +926,10 @@ def next_step(issue: dict, pr: dict | None, owner: str, auto: bool = False) -> t
             judged = f"the Reviewer judged the risk {current[-1]['risk']}" if current[-1]["risk"] \
                 else "the Reviewer gave no risk"
             return "ready", f"the head is approved, but {judged}: review it and merge it on GitHub"
+        merging = [other for other in rivals(issue, others, owner) if "merging" in labels_of(other)]
+        if merging:
+            return "wait", (f"issue #{merging[0].get('number')} is merging; run /factory {issue.get('number')} "
+                            "again once it is done")
         return "merge", "the head is approved"
     if sum(mark["verdict"] == "CHANGES REQUESTED" for mark in reviews) > MAX_CHANGE_ROUNDS:
         return "stop", "needs-human: two rounds of changes did not settle the review"
@@ -895,6 +1005,7 @@ def main(argv: list[str] | None = None) -> int:
     said.add_argument("--issue", required=True)
     said.add_argument("--round", default="0")
     said.add_argument("--sha", default="")
+    said.add_argument("--ids", default="", help="the numbers the issue reserves, from the ids command")
     said.add_argument("--in", dest="source", required=True)
     said.add_argument("--out", required=True)
 
@@ -915,12 +1026,24 @@ def main(argv: list[str] | None = None) -> int:
 
     changed = commands.add_parser("paths", help="guardrails and gate rules among the changed files; small or not")
     changed.add_argument("--files", required=True, help="a file with one changed path per line")
+    changed.add_argument("--root", help="the worktree, to find files that still hold conflict markers")
+
+    split = commands.add_parser("conflicts", help="sort the files a merge of main left in conflict")
+    split.add_argument("--files", required=True, help="git diff --name-only --diff-filter=U output")
+
+    held = commands.add_parser("ids", help="the assumption and conflict numbers an issue reserves")
+    held.add_argument("--assumptions", required=True, help="docs/assumptions.md in the worktree")
+    held.add_argument("--issue", required=True, help="gh issue view N --json ... output")
+    held.add_argument("--others", required=True, help="gh issue list --state open --label build --json ... output")
+    held.add_argument("--owner", required=True)
 
     step = commands.add_parser("next", help="the next step for an issue")
     step.add_argument("--issue", required=True, help="gh issue view N --json ... output")
     step.add_argument("--pr", help="gh pr view ... --json ... output; leave out when there is none")
     step.add_argument("--owner", required=True)
     step.add_argument("--auto", action="store_true")
+    step.add_argument("--behind", action="store_true", help="main has moved past the pull request's head")
+    step.add_argument("--others", help="gh issue list --state open --label build --json ... output")
 
     args = parser.parse_args(argv)
     projects = Path(args.projects) if getattr(args, "projects", None) else None
@@ -989,7 +1112,7 @@ def main(argv: list[str] | None = None) -> int:
         write(args.out, read_transcript(find_transcript(args.agent_id, projects, args.session)).report + "\n")
     elif args.command == "note":
         write(args.out, note(Path(args.source).read_text(encoding="utf-8"), issue=args.issue, round=args.round,
-                             sha=args.sha))
+                             sha=args.sha, ids=args.ids))
     elif args.command == "issue":
         data = json.loads(Path(args.source).read_text(encoding="utf-8"))
         fields = parse_issue(data.get("body", ""))
@@ -1015,11 +1138,23 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "paths":
         paths = [line.strip() for line in Path(args.files).read_text(encoding="utf-8").splitlines() if line.strip()]
         print(json.dumps({"guarded": guarded(paths), "gate_rules": gate_rules(paths), "small": small(paths),
-                          "ui": ui_pages(paths), "files": len(paths)}))
+                          "ui": ui_pages(paths), "markers": conflict_markers(paths, args.root) if args.root else [],
+                          "files": len(paths)}))
+    elif args.command == "conflicts":
+        paths = [line.strip() for line in Path(args.files).read_text(encoding="utf-8").splitlines() if line.strip()]
+        print(json.dumps(conflicts(paths)))
+    elif args.command == "ids":
+        issue = json.loads(Path(args.issue).read_text(encoding="utf-8"))
+        kept = reserved(issue, args.owner)
+        others = json.loads(Path(args.others).read_text(encoding="utf-8"))
+        print(json.dumps({"ids": kept or next_ids(Path(args.assumptions).read_text(encoding="utf-8"),
+                                                  rivals(issue, others, args.owner), args.owner),
+                          "new": not kept}))
     elif args.command == "next":
         issue = json.loads(Path(args.issue).read_text(encoding="utf-8"))
         pr = json.loads(Path(args.pr).read_text(encoding="utf-8")) if args.pr else None
-        name, reason = next_step(issue, pr or None, args.owner, args.auto)
+        others = json.loads(Path(args.others).read_text(encoding="utf-8")) if args.others else []
+        name, reason = next_step(issue, pr or None, args.owner, args.auto, args.behind, others)
         print(json.dumps({"step": name, "reason": reason}))
     return 0
 

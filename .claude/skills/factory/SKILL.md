@@ -45,12 +45,14 @@ For `new <idea>`, do [new](#new) first: it files the issue and gives you N.
 1. `gh auth status`. If gh is missing or signed out, stop and tell the user to install the GitHub CLI and run `gh auth login`.
 2. `git config --get core.hooksPath` must name `tests/githooks` (the commit gate). If it does not, stop and tell the user (`docs/runbook.md`, Gates).
 3. `mkdir -p $C`.
-4. Once per repository: if `gh label list` lacks them, create the labels `plan`, `build`, `auto`, `needs-owner` and `needs-human` (`gh label create <name> --description ...`).
+4. Once per repository: if `gh label list` lacks them, create the labels `plan`, `build`, `auto`, `needs-owner`, `needs-human` and `merging` (`gh label create <name> --description ...`).
 5. If the user typed `--auto` and the issue has no `auto` label: add it (`gh issue edit N --add-label auto`) and post a note ("The owner started /factory with --auto: approvals are automatic for this issue.") with `$T note`.
 6. Read the state into `C`:
    - `gh issue view N --json number,title,body,labels,author,state,comments > $C/issue.json`
    - `gh pr view factory/issue-N --json number,state,headRefOid,author,body,comments,url > $C/pr.json`; if there is no pull request, leave `--pr` out below.
-7. `$T next --issue $C/issue.json --pr $C/pr.json --owner <owner>` prints `{"step": ..., "reason": ...}`. Do that step, then go back to 6, until the step is `wait`, `ready`, `stop`, `done` or `refuse`: then tell the user the step, its reason and the link, and end.
+   - `gh issue list --state open --label build --limit 200 --json number,labels,author,state,comments > $C/others.json`: the issues being built, for the merge lock, the lane for changes that move results, and the reserved numbers ([Many issues at once](#many-issues-at-once)).
+   - With a pull request open: `git fetch origin`, then `cd $W && git merge-base --is-ancestor origin/main <headRefOid>`. If it exits 1, main has moved past the head: add `--behind` below.
+7. `$T next --issue $C/issue.json --pr $C/pr.json --others $C/others.json --owner <owner>` (with `--behind` when it applies) prints `{"step": ..., "reason": ...}`. Do that step, then go back to 6, until the step is `wait`, `ready`, `stop`, `done` or `refuse`: then tell the user the step, its reason and the link, and end.
 
 The step `stop` with a reason starting `needs-human` or `needs-owner`: add that label if it is missing, then end.
 
@@ -92,9 +94,9 @@ Only when `next` says so (approvals automatic). If the plan's `questions` are no
 
 Round `R` is 1 for the first build and one more for each send-back (`fix`).
 
-1. First round only: `cd $W && git rev-parse HEAD > $C/base.txt`. Unless the plan's sort is `small`, make the **base run** and write its folder to `$C/base-run.txt`.
+1. First round only: `cd $W && git rev-parse HEAD > $C/base.txt`. Unless the plan's sort is `small`, make the **base run** and write its folder to `$C/base-run.txt`. Then the **reserved numbers**: `$T ids --assumptions $W/docs/assumptions.md --issue $C/issue.json --others $C/others.json --owner <owner>` prints `{"ids": ..., "new": ...}`. If `new` is true, post a note ("Reserved for this issue: assumptions and conflicts <ids>.") made with `$T note --ids <ids>`, so that no other issue takes them.
 2. Call the `builder` agent with exactly:
-   > Build issue #N, round R. Your worktree is `<W>`; the input set is `inputs/<hash>`; the baseline run is `runs/<base run>` (or: no baseline run, small change). The issue, the approved plan and, from round 2, the Reviewer's findings or the gate's failure follow verbatim.
+   > Build issue #N, round R. Your worktree is `<W>`; the input set is `inputs/<hash>`; the baseline run is `runs/<base run>` (or: no baseline run, small change). New assumptions and conflicts in `docs/assumptions.md` take only the numbers reserved for this issue: <ids>. The issue, the approved plan and, from round 2, the Reviewer's findings or the gate's failure follow verbatim.
    >
    > <`$C/issue.md`> <`$C/plan.md`> <round 2 on: `$C/review.md` or `$C/gate-failure.txt`>
 3. `$T comment --role builder --agent-id <agent id> --issue N --round R --root $W --out $C/build-R.md` and `$T report ... --out $C/builder.md`.
@@ -109,6 +111,25 @@ Round `R` is 1 for the first build and one more for each send-back (`fix`).
 ## fix
 
 The same as build, with the next round and the Reviewer's last report in `$C/review.md`.
+
+## refresh
+
+Main has moved past the head: the head was built and reviewed against a main that is gone. Bring main into the branch, gate it and review it again. A refresh is not a round of changes. `K` counts the refreshes of this issue.
+
+1. `git fetch origin`, then `cd $W && git merge --no-commit --no-ff origin/main > $C/refresh-K.log 2>&1`. Never rebase: `main` takes merge commits only, and no push is forced.
+2. `cd $W && git diff --name-only --diff-filter=U > $C/conflicts.txt`, then `$T conflicts --files $C/conflicts.txt` prints `generated`, `guarded` and `other`.
+3. If `guarded` is not empty (a guardrail, a locked folder or the gate's own rules, `uv.lock` among them): `cd $W && git merge --abort`, post a note naming the files, add `needs-human`, stop.
+4. If `other` is not empty, call the `builder` agent with exactly:
+   > Refresh issue #N, refresh K. Your worktree is `<W>`; the input set is `inputs/<hash>`. Merging main into the branch left conflicts in the files below. Resolve them as your Refresh round says. The issue and the approved plan follow verbatim.
+   >
+   > <the `other` files, one per line> <`$C/issue.md`> <`$C/plan.md`>
+
+   Then `$T comment --role builder --agent-id <agent id> --issue N --round refresh-K --root $W --out $C/refresh-K.md`, with `outside` and `BLOCKED` handled as in [build](#build) step 3, and `gh pr comment <pr> --body-file $C/refresh-K.md`.
+5. If `generated` is not empty: `cd $W && git checkout --theirs -- <each file>`, then `cd $W && uv run python -m tests.traceability`, which writes them again from the merged code and tests.
+6. `cd $W && git add -A`, `cd $W && git diff --cached --name-only > $C/changed.txt`, `$T paths --files $C/changed.txt --root $W`. If `markers` is not empty, conflict markers are left: `cd $W && git merge --abort`, post a note naming the files, add `needs-human`, stop.
+7. Write `$C/commit.txt`: `Merge main into factory/issue-N`, a blank line, `Factory: issue #N, refresh K.`, and, if the Builder resolved files, a blank line and `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`. Commit **in the background** as in [build](#build) step 5. If the hook refuses it, send the Builder the failure once (step 4, with the gate's failure in place of the conflicts) and commit again; the second time, post a note with the failure, add `needs-human`, stop. Write `$C/gate.txt` as in build step 7.
+8. `cd $W && git merge-base origin/main HEAD > $C/base.txt`. Unless the change is small, make a new **base run** on that commit: `cd $W && git checkout --detach <base>`, the run, `cd $W && git checkout factory/issue-N`; write its folder to `$C/base-run.txt`.
+9. Push the branch as in [build](#build) step 8, then post a note on the pull request made with `$T note --sha <new head>`: "Refreshed onto main <origin/main sha>: <the number of files> in conflict, <none, resolved by the Builder, regenerated>." The next step is `review`, of the new head against the new main.
 
 ## review
 
@@ -131,7 +152,9 @@ Once per head: if the pull request has no Orchestrator note whose marker carries
 
 ## merge
 
-Only with approvals automatic. Every check must hold. If one fails, post a note naming it; if the review kept its summary for the merge (`$C/summary-R.md` of the last review round) and the issue has no Reviewer's summary for this head yet, also `$T restate --in $C/summary-R.md --state stopped --reason "<the check that failed>" --out $C/summary-final.md` and `gh issue comment N --body-file $C/summary-final.md`. Then add `needs-human`, stop.
+Only with approvals automatic. Only one issue merges at a time: before the checks, take the lock. `gh issue edit N --add-label merging`, read `$C/others.json` again as in [Each time](#each-time) step 6, and if another issue also carries `merging` and its number is lower, `gh issue edit N --remove-label merging` and end with `wait`. Remove `merging` again (`gh issue edit N --remove-label merging`) when the merge is done or stopped.
+
+Every check must hold. If one fails, post a note naming it; if the review kept its summary for the merge (`$C/summary-R.md` of the last review round) and the issue has no Reviewer's summary for this head yet, also `$T restate --in $C/summary-R.md --state stopped --reason "<the check that failed>" --out $C/summary-final.md` and `gh issue comment N --body-file $C/summary-final.md`. Then add `needs-human`, stop.
 
 1. The Reviewer's last report says `APPROVE`, `Did what was asked: yes`, `Risk:` low or medium and `Results moved: none` or `as planned`, and its summary is in `$C/summary-R.md`, kept for the merge. A high-risk change is never merged automatically: `next` gives `ready` for it, and the owner reviews and merges it.
 2. `$T paths` on `cd $W && git diff --name-only origin/main...HEAD` gives no `guarded` and no `gate_rules` file: a change to `.claude/`, `.github/`, the git hooks, a `CLAUDE.md`, `docs/spec/` or an input set, or to the gate's own rules (`pyproject.toml`, `uv.lock`, `tests/ci_gate.py`, `tests/traceability.py`, `tests/conftest.py`, `tests/controls/`), is never merged automatically.
@@ -142,7 +165,16 @@ Then `gh pr merge <pr> --merge`. If the issue has no Reviewer's summary for this
 
 ## Clean up
 
-After a merge: `git worktree remove $W` (if sealed runs block it, say so and leave it), `git branch -D factory/issue-N`, `git push origin --delete factory/issue-N` (GitHub may have deleted it already).
+After a merge: `gh issue edit N --remove-label merging` if the issue carries it, `git worktree remove $W` (if sealed runs block it, say so and leave it), `git branch -D factory/issue-N`, `git push origin --delete factory/issue-N` (GitHub may have deleted it already).
+
+## Many issues at once
+
+Each issue has its own worktree and session, so issues build side by side. Four rules keep `main` consistent as they reach it:
+
+- **Refresh.** Once main has moved past a head, `next` gives [refresh](#refresh) in place of `review`, `ready` or `merge`: what is reviewed and merged always contains the main it lands on.
+- **One merge at a time.** The label `merging` is the lock: `next` gives `wait` for an approved head while another issue carries it. A label left by a session that stopped is removed by the owner.
+- **One change that moves results at a time.** A plan whose `**Results**` line does not say "must not move", and is not small, holds the lane: `next` gives `wait` in place of `build` while another issue with the label `build` holds it. The one that reserved its numbers first goes first, else the lower number.
+- **Reserved numbers.** Each issue reserves a block of assumption and conflict numbers when its build starts (`$T ids`), and the Builder uses only those. Numbers left unused stay as gaps.
 
 ## pr N: review any pull request
 
