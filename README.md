@@ -273,6 +273,10 @@ In Claude Code, `/improve <what to change>` follows these steps, and the `change
 
 The software factory does the same from a GitHub issue filed with the "Change request" form: `/factory N` has a Planner (Opus 5.5) plan it, a Builder (Sonnet 5.5) build it and a Reviewer (Opus 5.5) review the pull request. Each agent's report and a log of what it did are posted on the issue or the pull request, and the issue gets a short summary: the verdict, the risk and what happens next, one line from the Reviewer, a line per check (tests, visual check, engine code, results) and links to every report, the full text folded. A change to a page is screenshotted in light, dark and mobile views, with the colours and contrast the browser computes, and the Reviewer inspects them before it approves. You approve the plan with the label `build` and merge on GitHub, or choose automatic approvals at the start. `/factory new <idea>` drafts the issue with you, files it once you agree, and goes straight on to the plan. `/factory pr N` reviews any pull request. See [docs/factory/README.md](docs/factory/README.md).
 
+[![How the software factory works: one change from the request to main, in swimlanes for you, the Claude Code session, the agents and GitHub](docs/factory/factory-flowchart.png)](docs/factory/factory-flowchart.png)
+
+The same flowchart as an A3 landscape page, to open in a browser and print: [docs/factory/factory-flowchart.html](docs/factory/factory-flowchart.html).
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

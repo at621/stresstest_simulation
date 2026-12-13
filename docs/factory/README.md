@@ -2,7 +2,11 @@
 
 A change you file as a GitHub issue is planned, built and reviewed by three Claude Code agents. The Builder runs on a model of its own, so that no model reviews code it wrote. One Claude Code session drives them with `/factory N`, and every agent leaves its plan or findings, the grounds for them, and a log of what it did on the issue or the pull request. You approve the plan and merge on GitHub, or say at the start that approvals are automatic.
 
-The orchestrator's exact steps are in [`.claude/skills/factory/SKILL.md`](../../.claude/skills/factory/SKILL.md).
+The orchestrator's exact steps are in [`.claude/skills/factory/SKILL.md`](../../.claude/skills/factory/SKILL.md). [The flowchart](factory-flowchart.html) shows the whole flow on one A3 landscape page, for screen or print. The root README shows it as a picture, `factory-flowchart.png`. After changing the page, make the picture again from its bare view (`#png`), which is the sheet alone:
+
+```
+"C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new --hide-scrollbars --force-device-scale-factor=2 --window-size=1587,1122 --screenshot="C:/projects/stresstest_repo/docs/factory/factory-flowchart.png" "file:///C:/projects/stresstest_repo/docs/factory/factory-flowchart.html#png"
+```
 
 ## Using it
 
