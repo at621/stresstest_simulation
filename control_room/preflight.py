@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
+import quality
 import yaml
 
 from stress import ingest, lineage, scenario, validate
@@ -507,9 +508,17 @@ def dry_run(config: RunConfig) -> dict:
             logger.removeHandler(quiet)
     rejections = routed.rejections if routed is not None else None
     verdict = "blocked" if blocked or fault else "rejected" if len(rejections) else "ready"
+    try:
+        # Built from what this one check holds: the engine is not run again, and no file is read.
+        data_quality = quality.build(loaded, routed, blocked, fault, {k: v[0] for k, v in FILE_GUIDE.items()})
+    except (LookupError, ValueError, TypeError, AttributeError, ArithmeticError, RuntimeError) as exc:  # a fault in step 2's figures reads as a fault there, never as a pass
+        traceback.print_exc(file=sys.stderr)
+        data_quality = {"fault": {"message": f"{type(exc).__name__}: {exc}"}, "read": loaded is not None}
     return {
         "verdict": verdict,
-        "blocked": blocked and {"step": blocked.step, "code": str(blocked.code), "message": blocked.message},
+        "blocked": blocked and {"step": blocked.step, "code": str(blocked.code), "message": blocked.message,
+                                "settings": quality.is_settings(blocked.code)},
+        "quality": data_quality,
         "fault": fault,
         "rejected": None if rejections is None else len(rejections),
         "records": [] if rejections is None else _rejections(rejections),

@@ -136,7 +136,7 @@ stress-engine/
 │   ├── acceptance/        reads docs/spec/ oracles, one test per AT
 │   └── controls/          §12.2 rejections, no imports across parts
 ├── notebooks/             start runs through the CLI and read sealed runs back
-├── control_room/          the page that takes a run through four steps
+├── control_room/          the page that takes a run through five steps
 ├── docs/                  code flow, repo rules, runbook
 │   └── spec/              locked requirements, targets, AT oracles
 └── archive/               people only Claude Code is blocked
@@ -202,7 +202,7 @@ To rebuild the one-off material: `uv run python -m foundation.transcribe` (O1, `
 
 ## Control room
 
-The control room is one page that takes a run from its files to its results in four steps. Every action on it is an engine or one-off command, and every verdict is the engine's own. The one exception is "Compare with…" on the outcomes step, which is the page's own subtraction of two runs' sealed figures.
+The control room is one page that takes a run from its files to its results in five steps. Every action on it is an engine or one-off command, and every verdict is the engine's own. The one exception is "Compare with…" on the outcomes step, which is the page's own subtraction of two runs' sealed figures; the data quality step adds up file values only, grouped by the engine's verdict.
 
 ```
 uv run python control_room/server.py
@@ -230,9 +230,10 @@ The setting belongs to the page. `stress run` names its input set with `--inputs
 | Step | What you do there |
 |---|---|
 | **1 Files and settings** | See the six files a run needs and what each must contain, replace any of them, choose the scenarios and set the run's options. The rating transition files, one per segment, come from the saved set. The engine's sanity checks run here without calculating anything. |
-| **2 Review the files** | View each table, rating transition matrix, scenario path and parameter. |
-| **3 Run** | See what will run, start it and follow its progress. |
-| **4 Outcomes** | Read the figures and charts, download the workbook, check that the run reproduces, and compare it with another run. |
+| **2 Data quality** | See the engine's verdict on the files: what stops the run, which records it leaves out and how much exposure they hold, the records themselves to download, the missing values of every column, the starting point reconciled by portfolio and stage, each rating transition file's check and the scenario values. |
+| **3 Review the files** | View each table, rating transition matrix, scenario path and parameter. |
+| **4 Run** | See what will run, start it and follow its progress. |
+| **5 Outcomes** | Read the figures and charts, download the workbook, check that the run reproduces, and compare it with another run. |
 
 A run started here is an ordinary sealed folder under `runs/`, the same as one started in a terminal. See the [control room's README](control_room/README.md) for adding files by hand, scenarios and how each action maps to the engine.
 

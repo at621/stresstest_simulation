@@ -7,6 +7,7 @@ and a marked test under tests/ would enter the generated traceability matrix. Th
 makes one real run through the page's own setup and job, which takes about three quarters of a minute.
 """
 
+import csv
 import dataclasses
 import http.client
 import io
@@ -31,6 +32,7 @@ sys.path.insert(0, str(HERE))
 
 import preflight
 import server
+import test_preflight
 
 from stress import cli
 from stress.contracts.errors import BlockingError
@@ -1091,7 +1093,7 @@ def test_a_comparison_does_not_outlive_the_run_it_was_chosen_for():
 def test_one_failed_request_does_not_end_the_following_of_a_job():
     """While it follows a job the page keeps asking, and once the server knows no job any more it says
     that the server restarted, instead of showing a run in progress for good."""
-    body = step_of_the_page("async function poll", "// --- step 4")
+    body = step_of_the_page("async function poll", "// --- step 5")
     failed = body[body.index("catch {"):body.index("unanswered = false")]
     assert "pollIn(3000)" in failed and "unanswered = true" in failed and "jobRunning = false" not in failed
     assert "if (JOB && (jobRunning || watching)) await jobGone()" in body
@@ -1156,3 +1158,77 @@ def test_the_routes_of_the_steps_answer(site):
     assert response.status == 200 and json.loads(payload)["document"]["run"]["inputs"] == INPUTS
     response, payload = post(site, "/api/yaml", {"yaml": text + "\nrun: {}\n"})
     assert response.status == 400 and b"duplicate" in payload
+
+
+# --- step 2, data quality: the records behind each line, twelve at a time -------------------------------
+
+def broken_set(tmp_path, monkeypatch) -> dict:
+    """The committed set with 30 performing facilities' interest rates blanked, re-hashed as the one-off
+    steps would, and a setup that reads it."""
+    copy = committed_set_in(tmp_path, monkeypatch)
+    monkeypatch.setattr(server, "ROOT", tmp_path)
+    table = pd.read_parquet(copy / "facilities.parquet")
+    table.loc[table.index[table["ifrs_stage"].isin([1, 2])][:30], "interest_rate"] = float("nan")
+    table.to_parquet(copy / "facilities.parquet")
+    folder = test_preflight.reseal(copy, totals=True)
+    run = {**RUN, "inputs": f"inputs/{folder.name}"}
+    return {**PLAIN, "run": run, "input_set_hash": preflight.base_of(folder)["hash"]}
+
+
+def test_records_come_twelve_at_a_time_and_as_csv_only_for_the_latest_check(tmp_path, monkeypatch, site):
+    doc = broken_set(tmp_path, monkeypatch)
+    response, payload = post(site, "/api/preflight", {"document": doc, "name": "broken"})
+    answer = json.loads(payload)
+    assert response.status == 200 and answer["verdict"] == "rejected"
+    data = answer["quality"]
+    assert all("entries" not in line for line in data["lines"]), "the answer carries no records, only their count"
+    line = next(row for row in data["lines"] if row["code"] == "MISSING_RATE")
+    base = f"/api/records?check={data['check']}&line={line['id']}"
+    response, payload = call(site, "GET", base)
+    first = json.loads(payload)
+    assert response.status == 200 and first["total"] == 30 and first["page"] == 12 and len(first["rows"]) == 12
+    assert first["columns"] == line["columns"] == ["ifrs_stage", "interest_rate"]
+    assert first["rows"][0]["values"][1] is None, "a blank rate is shown as blank, not zero"
+    last = json.loads(call(site, "GET", f"{base}&offset=24")[1])
+    assert len(last["rows"]) == 6 and last["rows"][0]["row"] > first["rows"][-1]["row"]
+    assert json.loads(call(site, "GET", f"{base}&offset=36")[1])["rows"] == []
+    response, payload = call(site, "GET", f"/api/records.csv?check={data['check']}&line={line['id']}")
+    rows = list(csv.reader(io.StringIO(payload.decode("utf-8"))))
+    assert response.status == 200 and response.getheader("Content-Type").startswith("text/csv")
+    assert "attachment" in response.getheader("Content-Disposition")
+    assert rows[0] == ["record_id", "row_in_file", "ifrs_stage", "interest_rate"] and len(rows) == 31
+    response, payload = call(site, "GET", f"/api/records.csv?check={data['check']}")
+    rows = list(csv.reader(io.StringIO(payload.decode("utf-8"))))
+    assert rows[0][:3] == ["reason", "file", "problem"] and len(rows) == 1 + sum(row["records"] for row in data["lines"])
+    assert call(site, "GET", f"/api/records?check={data['check']}&line=999")[0].status == 409
+    assert call(site, "GET", "/api/records?check=x&line=0")[0].status == 400
+    assert call(site, "GET", f"/api/records?check={data['check']}")[0].status == 400, "a page names its line"
+    again = json.loads(post(site, "/api/preflight", {"document": doc, "name": "broken"})[1])["quality"]
+    assert again["check"] == data["check"] + 1
+    for path in (base, f"/api/records.csv?check={data['check']}"):
+        response, payload = call(site, "GET", path)
+        assert response.status == 409 and b"earlier check" in payload, "an earlier check's records are refused"
+    assert call(site, "GET", f"/api/records?check={again['check']}&line={line['id']}")[0].status == 200
+
+
+def test_a_cell_that_starts_like_a_formula_is_kept_as_text_in_a_csv():
+    assert [server.csv_cell(v) for v in ("=1+1", "+1", "-1", "@a", "F1", None, 5, -5)] == [
+        "'=1+1", "'+1", "'-1", "'@a", "F1", "", "5", "-5"]
+
+
+def test_the_page_holds_step_two_data_quality_with_its_cards():
+    page = server.PAGE.read_text(encoding="utf-8")
+    assert "const STEP_TITLES = ['Files and settings', 'Data quality', 'Review the files', 'Run', 'Outcomes'];" in page
+    assert page.count('<section id="step-') == 5 and '<section id="step-5"' in page
+    section = page[page.index('<section id="step-2"'):page.index('<section id="step-3"')]
+    cards = ["What stops the run", "Records left out", "Missing values by column", "Loaded = accepted + left out",
+             "Rating transition files", "Scenarios"]
+    code = page[page.index("function dataQuality"):page.index("// --- step 3")]
+    order = [code.index(f"'{card}'") for card in cards]
+    assert order == sorted(order), "in the issue's order"
+    assert 'id="quality-body"' in section
+    assert "Show records" in code and "Download as CSV" in code and "/api/records" in code
+    one = page[page.index('<div class="card"><h2>Sanity checks</h2>'):page.index('<section id="step-2"')]
+    assert 'id="verdict-1"' in one
+    head = page[page.index("function verdictBox"):page.index("function renderVerdict")]
+    assert "<ul" not in head and "el('ul'" not in head, "step 1 keeps the head line only"
