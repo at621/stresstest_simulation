@@ -41,7 +41,7 @@ The design leads. If another document disagrees with it, follow the design and t
 - `src/stress/`: the engine. One package per run step R1–R11, plus `contracts/` for the tables the steps share, `models/` for each segment's PD, LGD and prepayment models (one module per portfolio, coefficients inside each function), and `cli.py`, which wires the steps.
 - `tests/`: `unit/`, `acceptance/` (one test per AT) and `controls/`.
 - `notebooks/`: Jupyter notebooks that start runs through `stress.cli` and read sealed runs back; shared helpers in `nbtools.py`. See `notebooks/README.md`.
-- `control_room/`: the page that takes a run through four steps, with its own tests. It stays outside `src/`, because everything there changes the engine's code identity. See `control_room/README.md`.
+- `control_room/`: the page that takes a run through five steps, with its own tests. It stays outside `src/`, because everything there changes the engine's code identity. See `control_room/README.md`.
 - `docs/spec/`, `inputs/<hash>/`, `runs/<run_id>/`: written only by code; see below.
 
 ## Protected folders
