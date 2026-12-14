@@ -25,6 +25,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import preflight
+import quality
 import server
 
 from stress import cli, ingest, validate
@@ -259,7 +260,7 @@ def test_the_answer_of_a_dry_run_holds_what_the_page_reads_and_no_more():
     """The page reads these and nothing else. The engine's log and a traceback name folders of the
     machine, so neither is in the answer."""
     assert set(preflight.dry_run(config_of(SOURCE))) == {"verdict", "blocked", "fault", "rejected", "records",
-                                                         "accepted", "z"}
+                                                         "accepted", "z", "quality"}
 
 
 def test_a_dry_run_leaves_nothing_behind(tmp_path, monkeypatch):
@@ -363,8 +364,8 @@ def test_rejected_records_are_counted_for_each_reason_and_detail():
 
 def test_the_page_words_a_rejection_by_its_own_detail():
     page = server.PAGE.read_text(encoding="utf-8")
-    listed = page[page.index("function verdictBox"):page.index("function renderVerdict")]
-    assert "r.detail ??" in listed and "details[0]" not in page
+    listed = page[page.index("function leftOutCard"):page.index("function missingCard")]
+    assert "line.detail ??" in listed and "details[0]" not in page
 
 
 def test_a_file_edited_by_hand_stops_at_its_hash(copy_of_set):
@@ -556,3 +557,154 @@ def test_an_added_yaml_file_with_runaway_aliases_is_named_as_not_read(tmp_path):
     assert "aliases expand" in view["problem"] and view["rows"] is None
     path.write_text(doc + nested_aliases(2), encoding="utf-8")
     assert preflight.inspected(SCENARIOS, path)["problem"] is None, "an alias as such is no fault"
+
+
+# --- step 2, data quality: the engine's own verdict on the data, from the one check ----------------------------
+
+@pytest.fixture(scope="module")
+def clean():
+    return preflight.dry_run(config_of(SOURCE))
+
+
+def column_of(answer: dict, table: str, column: str) -> dict:
+    files = {f["table"]: f for f in answer["quality"]["missing"]["files"]}
+    shown = [c for c in files[table]["columns"] if c["column"] == column]
+    if not shown:  # a column whose values are all supplied is folded into one line
+        assert column in files[table]["folded"]
+        return {"counts": {"missing": 0}, "left_out": 0, "by_portfolio": {}}
+    return shown[0]
+
+
+def lines_of(answer: dict, code: str) -> list[dict]:
+    return [line for line in answer["quality"]["lines"] if line["code"] == code]
+
+
+def test_a_raised_gca_is_one_line_with_its_exposure_portfolio_and_the_reconciliations_total(copy_of_set):
+    table = pd.read_parquet(copy_of_set / "facilities.parquet")
+    table["gca"] = table["gca"].where(table.index != 100, table["gca"] + 5_000_000)
+    table.to_parquet(copy_of_set / "facilities.parquet")
+    folder = reseal(copy_of_set, totals=True)
+    answer = preflight.dry_run(config_of(folder))
+    data = answer["quality"]
+    mismatch = lines_of(answer, "GCA_COMPONENTS_MISMATCH")
+    assert len(mismatch) == 1 and "GCA does not equal principal plus accrued interest" in mismatch[0]["detail"]
+    assert mismatch[0]["records"] == 1 and mismatch[0]["file"] == "Facilities"
+    assert mismatch[0]["exposure"] == pytest.approx(table.loc[100, "gca"])
+    assert mismatch[0]["portfolios"] == [table.loc[100, "portfolio"]]
+    assert mismatch[0]["entries"][0]["id"] == table.loc[100, "facility_id"] and mismatch[0]["entries"][0]["row"] == 100
+    assert "gca" in mismatch[0]["columns"]
+    rec = data["reconciliation"]["total"]
+    assert data["total"]["facilities"] == rec["rejected_count"] == 1
+    assert data["total"]["exposure"] == pytest.approx(rec["rejected_gca"])
+    assert data["tiles"]["left_out"] == rec["rejected_count"]
+    assert data["tiles"]["exposure_out"] == pytest.approx(rec["rejected_gca"])
+    assert data["tiles"]["accepted"] == rec["accepted_count"] == 9_999
+    assert data["verdict"]["text"].startswith("✓ The run can start. 9,999 of 10,000 facilities go in; 1 is left out (€")
+    assert answer["blocked"] is None and data["stops"] is None
+
+
+def test_two_commitments_on_one_facility_stop_the_run_with_their_records(copy_of_set):
+    table = pd.read_parquet(copy_of_set / "commitments.parquet")
+    table["facility_id"] = table["facility_id"].where(table.index != 1, table["facility_id"].iloc[0])
+    table.to_parquet(copy_of_set / "commitments.parquet")
+    folder = reseal(copy_of_set, totals=True)
+    answer = preflight.dry_run(config_of(folder))
+    data = answer["quality"]
+    assert answer["blocked"]["code"] == "DUPLICATE_COMMITMENT" and answer["blocked"]["settings"] is False
+    assert data["verdict"] == {"kind": "stop", "text": "✕ The run cannot start: " + answer["blocked"]["message"]}
+    assert data["stops"]["message"] == answer["blocked"]["message"]
+    behind = [data["lines"][i] for i in data["stops"]["lines"]]
+    assert behind and {line["code"] for line in behind} == {"DUPLICATE_COMMITMENT"}
+    assert sum(line["records"] for line in behind) == 2
+    ids = {entry["id"] for line in behind for entry in line["entries"]}
+    assert ids == set(table.loc[[0, 1], "commitment_id"])
+    assert data["tiles"]["stops"] == answer["blocked"]["message"] and data["read"] is True
+
+
+def test_blank_rates_on_performing_facilities_are_missing_and_all_left_out(copy_of_set, clean):
+    table = pd.read_parquet(copy_of_set / "facilities.parquet")
+    hit = table.index[table["ifrs_stage"].isin([1, 2])][:30]
+    table.loc[hit, "interest_rate"] = float("nan")
+    table.to_parquet(copy_of_set / "facilities.parquet")
+    folder = reseal(copy_of_set, totals=True)
+    answer = preflight.dry_run(config_of(folder))
+    before, after = column_of(clean, "facilities", "interest_rate"), column_of(answer, "facilities", "interest_rate")
+    assert after["counts"]["missing"] - before["counts"]["missing"] == 30
+    assert after["left_out"] - before["left_out"] == 30, "every one of them is a row the engine left out"
+    line = lines_of(answer, "MISSING_RATE")[0]
+    assert line["records"] == 30 and line["detail"] == "interest rate missing"
+    assert answer["quality"]["tiles"]["missing_in_left_out"] >= 30
+    assert sum(by["missing"] for by in after["by_portfolio"].values()) == after["counts"]["missing"]
+
+
+def test_one_matrix_row_off_fails_its_segment_alone(copy_of_set):
+    path = copy_of_set / "matrices" / "P02.parquet"
+    table = pd.read_parquet(path)
+    table.loc[0, "probability"] += 0.05
+    table.to_parquet(path)
+    folder = reseal(copy_of_set)
+    answer = preflight.dry_run(config_of(folder))
+    assert answer["blocked"]["code"] == "INVALID_MATRIX"
+    segments = {row["segment"]: row for row in answer["quality"]["matrices"]}
+    assert len(segments) == 7
+    assert segments["P02"]["ok"] is False and segments["P02"]["message"] == answer["blocked"]["message"]
+    assert segments["P02"]["file"] == "matrices/P02.parquet" and segments["P02"]["grades"] > 2
+    assert all(row["ok"] and row["message"] is None for name, row in segments.items() if name != "P02")
+    assert answer["quality"]["read"] is True and answer["quality"]["reconciliation"] is None
+    assert answer["quality"]["verdict"]["text"].startswith("✕ The run cannot start: ")
+
+
+def test_every_reason_names_columns_in_its_files_contract():
+    kinds = {"facility": "facilities", "obligor": "obligors", "commitment": "commitments",
+             "opening_provision": "opening_provisions"}
+    assert {kind: name for kind, (name, _) in quality.RECORD_FILES.items()} == kinds
+    assert set(quality.COLUMNS) == set(preflight.Reason)
+    specs = {s.name: s for s in preflight.TABLE_DATASETS}
+    for reason, by_kind in quality.COLUMNS.items():
+        assert by_kind, f"{reason} names no columns"
+        for kind, columns in by_kind.items():
+            own = kinds[kind]
+            assert columns, f"{reason} on a {kind} shows nothing"
+            for column in columns:
+                file, _, name = column.rpartition(".")
+                if file:
+                    assert (own, file) in quality.LINKS, f"{reason}: {own} does not link to {file}"
+                assert name in specs[file or own].column_names, f"{reason}: {column} is not in the file's contract"
+
+
+def test_the_clean_set_reads_no_errors_observed_and_reconciles_to_its_gca(clean):
+    data = clean["quality"]
+    assert data["verdict"] == {"kind": "ok", "text": "✓ Sanity checks done, no errors observed"}
+    assert data["lines"] == [] and data["total"]["facilities"] == 0 and data["stops"] is None
+    frozen = json.loads((SOURCE / "manifest.json").read_text(encoding="utf-8"))["control_totals"]
+    total = data["reconciliation"]["total"]
+    assert total["loaded_gca"] == pytest.approx(frozen["gca_total"]) and total["rejected_gca"] == 0
+    assert total["accepted_gca"] == pytest.approx(frozen["gca_total"]) and total["loaded_count"] == 10_000
+    assert data["tiles"]["accepted"] == data["tiles"]["loaded"] == 10_000 and data["tiles"]["stops"] is None
+    held = {row["item"]: row for row in data["controls"]}
+    assert held["Gross carrying amount"]["frozen"] == pytest.approx(frozen["gca_total"])
+    assert all(row["frozen"] == pytest.approx(row["read"]) for row in data["controls"])
+    assert len(data["matrices"]) == 7 and all(row["ok"] for row in data["matrices"])
+    assert {row["scenario"] for row in data["scenarios"]} >= {"baseline", "adverse"}
+    assert all(row["present"] == row["of"] and row["absent"] == [] and row["unit"] for row in data["scenarios"])
+    nace = column_of(clean, "obligors", "nace_code")
+    assert nace["counts"]["not_applicable"] == 6683 and nace["counts"]["missing"] == 0, "the set says so for itself"
+    provisions = {f["table"]: f for f in data["missing"]["files"]}["opening_provisions"]
+    assert "overlay_risk" in [c["column"] for c in provisions["columns"]] and "facility_id" in provisions["folded"]
+
+
+def test_only_an_error_in_the_settings_stays_on_step_one(tmp_path, monkeypatch, capsys):
+    base = preflight.base_of(SOURCE)
+    doc = {"schema_version": 1, "status": "SYNTHETIC", "source": "test", "version": "bad", "input_set_hash": base["hash"],
+           "run": {"inputs": base["folder"], "scenarios": ["baseline", "adverse"], "variant": "core"},
+           "segments": {"P01": {"asset_correlation": 1.5}}}
+    assert dry_run_of(doc, tmp_path)["blocked"]["settings"] is True
+    older = preflight.dry_run(config_of(OLDER))
+    assert older["blocked"]["code"] == "MISSING_COLUMN" and older["blocked"]["settings"] is False
+    assert older["quality"]["read"] is False and older["quality"]["tiles"]["accepted"] is None
+    assert older["quality"]["verdict"]["text"] == "✕ The run cannot start: " + older["blocked"]["message"]
+    assert older["quality"]["lines"] == [] and older["quality"]["missing"] is None
+    monkeypatch.setattr(quality, "build", lambda *_: (_ for _ in ()).throw(KeyError("a bug")))
+    broken = preflight.dry_run(config_of(OLDER))
+    assert broken["quality"]["fault"] == {"message": "KeyError: 'a bug'"}, "step 2 shows a fault, never a pass"
+    assert "Traceback" in capsys.readouterr().err

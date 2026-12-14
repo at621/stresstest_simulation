@@ -135,4 +135,5 @@ v1 is complete. These items wait on the owner, and until they are settled the en
     - D1 and C4 count "up to 7 S3 slices": seven is the number of slice names, and one facility holds at most five.
     - R4's "Blocks on" list does not name the provenance block that R1's line now sends there (C5), and the pipeline figure still labels the parameter set "Z weights, ρ, w, k, CCF, CPR" although the Z weights and w moved to the models (A42).
     - The page still opens with "Proposal for agreement · 17 October 2026".
+    - The layout line for `control_room/` says the page takes a run "through four steps"; it has five since the data quality step (C24).
 16. **PD-01 is met in part (C23).** The input contract has no opening 12-month PiT PD, no observation date for the grade and no default-event definition, and R3 does not check that one obligor's facilities share a grade. Decide whether the contract gains them or the requirement text changes.

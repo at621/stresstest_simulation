@@ -6,7 +6,7 @@
 <title>Stress Control Room</title>
 <link rel="icon" href="data:,">
 <style>
-/* One page, no external requests, four steps: files and configuration, what is in them, run, outcomes.
+/* One page, no external requests, five steps: files and configuration, data quality, what is in the files, run, outcomes.
    Page tokens follow docs/run-workflow; scenario and stage colours follow notebooks/nbtools.py. */
 :root {
   color-scheme: light;
@@ -57,7 +57,7 @@ button, select, input, textarea { font: inherit; color: inherit; }
 .notice code { background: var(--surface); }
 .chip { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); font-size: 11.5px; line-height: 18px; white-space: nowrap; color: var(--muted); }
 
-/* where we are: the four steps, and what to do now */
+/* where we are: the five steps, and what to do now */
 .where { position: sticky; top: 0; z-index: 10; background: var(--bg); padding: 6px 0 8px; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
 .where-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
 .track { flex: 1 1 560px; display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -245,6 +245,34 @@ svg text { font-family: var(--sans); }
 #tip .line b { font-weight: 600; font-variant-numeric: tabular-nums; }
 #tip .line span { color: var(--muted); }
 
+/* data quality: the tiles, the status bars and the records behind a line */
+.tile .label { font-size: 12px; color: var(--muted); margin-bottom: 3px; }
+.tile .big { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tile .big.words { font-size: 13px; line-height: 1.35; }
+.tile .note { font-size: 11.5px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+.tile.ok { border-color: var(--ok-line); }
+.tile.warn { border-color: var(--warn-line); background: var(--warn-soft); }
+.tile.block { border-color: var(--block-line); background: var(--block-soft); }
+.sbar { display: flex; height: 10px; min-width: 110px; border-radius: 4px; overflow: hidden; background: var(--surface-2); }
+.sbar i { display: block; height: 100%; min-width: 2px; }
+.st-supplied { background: var(--ok); }
+.st-zero { background: var(--series-1); }
+.st-not_applicable { background: var(--axis); }
+.st-estimated { background: var(--series-4); }
+.st-missing { background: var(--block); }
+details.qcol { border-top: 1px solid var(--grid); padding: 4px 0; }
+details.qcol > summary { cursor: pointer; display: grid; grid-template-columns: minmax(110px, 200px) minmax(110px, 1fr) minmax(0, 260px); gap: 2px 12px; align-items: center; list-style: none; }
+details.qcol > summary::-webkit-details-marker { display: none; }
+details.qcol > summary b { font-family: var(--mono); font-weight: 600; font-size: 12px; overflow-wrap: anywhere; }
+details.qcol .counts { font-size: 11.5px; color: var(--muted); margin: 1px 0 0; }
+.qsplit { display: grid; grid-template-columns: minmax(90px, 200px) minmax(110px, 1fr) minmax(0, 260px); gap: 2px 12px; align-items: center; padding: 2px 0 2px 14px; font-size: 12px; }
+tr.sub > td { padding: 6px 0 8px; }
+tr.total td { font-weight: 600; border-top: 1px solid var(--axis); }
+tr.subtotal td { font-weight: 600; background: var(--surface-2); }
+.swatches { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 11.5px; color: var(--muted); margin-bottom: 6px; }
+.swatches span { display: inline-flex; align-items: center; gap: 5px; }
+@media (max-width: 680px) { details.qcol > summary, .qsplit { grid-template-columns: minmax(0, 1fr); } }
+
 @media (max-width: 1100px) { .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 1040px) { .track { flex-basis: 100%; } .track button { flex: 1 1 0; width: auto; } .track .line { flex: 0 1 8px; } }
 @media (max-width: 680px) { .page { padding: 10px 12px 48px; } .grid-2, .grid-4, .setting { grid-template-columns: minmax(0, 1fr); } .track { align-items: stretch; } .track .line { display: none; } .track button { align-content: start; grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; padding: 2px; } .track .n { grid-row: auto; } .track .t { white-space: normal; font-size: 11.5px; line-height: 1.2; } .track .s { max-width: 100%; font-size: 10.5px; } #now-action { flex: 1 1 100%; } }
@@ -271,16 +299,20 @@ svg text { font-family: var(--sans); }
   </section>
 
   <section id="step-2" hidden>
+    <div id="quality-body"></div>
+  </section>
+
+  <section id="step-3" hidden>
     <div id="contents-body"></div>
     <div class="card" id="effective-card"><h2>Macro index Z by segment, model and year</h2><div id="effective-body"></div></div>
   </section>
 
-  <section id="step-3" hidden>
+  <section id="step-4" hidden>
     <div class="card"><h2>What will run</h2><div id="plan-body"></div></div>
     <div class="card"><h2>Progress</h2><div id="job-body"><p class="quiet small">Not started yet.</p></div></div>
   </section>
 
-  <section id="step-4" hidden>
+  <section id="step-5" hidden>
     <div class="card"><h2>Which run <span class="end"><label class="field" style="display:inline-grid"><select id="run-select" aria-label="which run"></select></label></span></h2><div id="result-head"></div></div>
     <div id="result-body"></div>
     <div class="card"><h2>All runs</h2><div id="runs-body"></div></div>
@@ -533,16 +565,20 @@ async function loadRunSetup(runId) {
 
 // --- where we are -----------------------------------------------------------------------------------------------------
 
-const STEP_TITLES = ['Files and settings', 'Review the files', 'Run', 'Outcomes'];
-const ready = () => !pending() && !checking && !!PRE && PRE.verdict !== 'blocked';
+const STEP_TITLES = ['Files and settings', 'Data quality', 'Review the files', 'Run', 'Outcomes'];
+// Step 1 passes when every file is in use and the check finished without an error in the settings or a fault in the check itself.
+// Step 2 passes only when nothing stops the run: every other stop is shown there.
+const filesOk = () => !pending() && !checking && !!PRE && !PRE.fault && !PRE.blocked?.settings;
+const ready = () => filesOk() && PRE.verdict !== 'blocked' && !PRE.quality?.fault;
 const engineJob = job => job?.kind === 'run' || job?.kind === 'rerun';
-const canEnter = n => n === 1 || (n === 2 && ready()) || (n === 3 && (engineJob(JOB) || (farthest >= 2 && ready()))) || (n === 4 && (!!RESULT || STATE?.runs.some(r => r.status !== 'UNSEALED')));
+const canEnter = n => n === 1 || (n === 2 && filesOk()) || (n === 3 && ready()) || (n === 4 && (engineJob(JOB) || (farthest >= 3 && ready()))) || (n === 5 && (!!RESULT || STATE?.runs.some(r => r.status !== 'UNSEALED')));
 
 function isDone(n) {
-  if (n === 1) return ready();
+  if (n === 1) return filesOk();
   if (n === 2) return ready() && farthest >= 3;
-  if (n === 3) return !!finishedAt && !jobRunning;
-  return isDone(3) && !!RESULT;
+  if (n === 3) return ready() && farthest >= 4;
+  if (n === 4) return !!finishedAt && !jobRunning;
+  return isDone(4) && !!RESULT;
 }
 
 function stepNote(n) {
@@ -551,7 +587,7 @@ function stepNote(n) {
 }
 
 function stoppedLine() {
-  const text = PRE?.blocked?.message ?? PRE?.fault?.message ?? '';
+  const text = PRE?.blocked?.message ?? PRE?.fault?.message ?? PRE?.quality?.fault?.message ?? '';
   return text.length > 150 ? `${text.slice(0, 150)}…` : text;
 }
 
@@ -564,23 +600,31 @@ function nowFiles() {
   if (missing.length) return { text: `Add ${missing.length === 1 ? 'the missing file' : `the ${missing.length} missing files`}: ${names(missing)}.` };
   if (wrong.length) return { text: `Fix ${names(wrong)}: replace the file, or go back to the saved one.`, kind: 'block' };
   if (pending()) return { text: 'All files are here. Use them, and the sanity checks run.', action: ['Use these files', useFiles] };
-  if (checking || !PRE) return { text: 'Running the sanity checks.', action: ['Next: review the files', null, true] };
-  if (PRE.verdict === 'blocked') return { text: `Sanity checks found an error: ${stoppedLine()}`, kind: 'block' };
-  if (PRE.rejected) return { text: `Sanity checks done: ${plural(PRE.rejected, 'record')} will be left out. See below.`, action: ['Next: review the files', () => goTo(2)] };
-  return { text: 'Sanity checks done, no errors observed.', kind: 'ok', action: ['Next: review the files', () => goTo(2)] };
+  if (checking || !PRE) return { text: 'Running the sanity checks.', action: ['Next: data quality', null, true] };
+  if (PRE.fault || PRE.blocked?.settings) return { text: `Sanity checks found an error: ${stoppedLine()}`, kind: 'block' };
+  if (PRE.verdict === 'blocked') return { text: 'Something stops the run. Data quality says what.', kind: 'block', action: ['Next: data quality', () => goTo(2)] };
+  if (PRE.rejected) return { text: `Sanity checks done: ${plural(PRE.rejected, 'record')} will be left out. Data quality shows which.`, action: ['Next: data quality', () => goTo(2)] };
+  return { text: 'Sanity checks done, no errors observed.', kind: 'ok', action: ['Next: data quality', () => goTo(2)] };
 }
+
+const stopped = () => !PRE || PRE.verdict === 'blocked' || !!PRE.quality?.fault;
 
 function nowOf() {
   if (jobRunning && unanswered) return { text: 'The server is not answering, so this page cannot follow what it started. It keeps trying.', kind: 'block' };
   if (jobRunning && engineJob(JOB)) return { text: `${JOB.kind === 'rerun' ? 'The repeat run' : 'The run'} is in progress: ${progressText(JOB)}. It carries on if you close this page.` };
   if (STEP === 1) return nowFiles();
   if (STEP === 2) {
-    if (!checking && (!PRE || PRE.verdict === 'blocked')) return { text: `Sanity checks found an error: ${stoppedLine()}`, kind: 'block', action: ['Next: run', null, true] };
-    return { action: ['Next: run', () => goTo(3), !ready()] };
+    if (checking) return { text: 'Running the sanity checks.', action: ['Next: review the files', null, true] };
+    if (stopped()) return { text: PRE?.quality?.verdict?.text ?? `The run cannot start: ${stoppedLine()}`, kind: 'block', action: ['Next: review the files', null, true] };
+    return { action: ['Next: review the files', () => goTo(3)] };
   }
   if (STEP === 3) {
+    if (!checking && stopped()) return { text: `Sanity checks found an error: ${stoppedLine()}`, kind: 'block', action: ['Next: run', null, true] };
+    return { action: ['Next: run', () => goTo(4), !ready()] };
+  }
+  if (STEP === 4) {
     if (checking) return { text: 'Running the sanity checks.', action: ['Start run', null, true] };
-    if (!PRE || PRE.verdict === 'blocked') return { text: `Sanity checks found an error: ${stoppedLine()}`, kind: 'block' };
+    if (stopped()) return { text: `Sanity checks found an error: ${stoppedLine()}`, kind: 'block' };
     return { action: ['Start run', startRun] };
   }
   if (RESULT) return { action: ['Run again with changes', () => loadRunSetup(RESULT.run_id)] };
@@ -615,12 +659,13 @@ function goTo(n) {
 }
 
 function renderStep() {
-  for (let n = 1; n <= 4; n++) $(`#step-${n}`).hidden = n !== STEP;
+  for (let n = 1; n <= STEP_TITLES.length; n++) $(`#step-${n}`).hidden = n !== STEP;
   renderWhere();
   if (STEP === 1) { renderFiles(); renderScenarios(); renderSettings(); renderVerdict(); }
-  if (STEP === 2) { renderContents(); renderEffective(); }
-  if (STEP === 3) { renderPlan(); }
-  if (STEP === 4) { renderRunSelect(); renderRuns(); renderResult(); }
+  if (STEP === 2) { renderQuality(); }
+  if (STEP === 3) { renderContents(); renderEffective(); }
+  if (STEP === 4) { renderPlan(); }
+  if (STEP === 5) { renderRunSelect(); renderRuns(); renderResult(); }
 }
 
 // --- step 1: the files: six rows, and one rating transitions file per segment from the saved set ---------------------------
@@ -852,21 +897,21 @@ const CHECK_STAGE = { R1: 'opening the run', R2: 'loading the files', R3: 'valid
 
 function verdictBox() {
   const box = el('div', { class: 'verdict' });
+  const head = text => box.replaceChildren(el('div', { class: 'head' }, text));
   if (checking) {
-    box.replaceChildren(el('div', { class: 'head' }, 'Running the sanity checks…'), el('div', { class: 'line quiet' }, 'The engine reads the files and settings.'));
+    head('Running the sanity checks…');
   } else if (!PRE) {
-    box.replaceChildren(el('div', { class: 'head' }, 'Not checked yet'), el('div', { class: 'line quiet' }, 'They run once the files are in use.'));
+    head('Not checked yet. They run once the files are in use.');
   } else if (PRE.blocked || PRE.fault) {
     box.className = 'verdict block';
-    const stage = PRE.blocked?.code === 'INVALID_SPECIFICATION' ? 'reading your changes' : CHECK_STAGE[PRE.blocked?.step] ?? 'checking';
-    box.replaceChildren(el('div', { class: 'head' }, PRE.blocked ? `✕ Sanity checks found an error while ${stage}` : '✕ The check itself failed'),
-      el('div', { class: 'line' }, PRE.blocked ? PRE.blocked.message : PRE.fault.message));
+    const stage = CHECK_STAGE[PRE.blocked?.step] ?? 'checking';
+    if (PRE.fault) head(`✕ The check itself failed: ${PRE.fault.message}`);
+    else if (PRE.blocked.settings) head(`✕ Sanity checks found an error while reading your changes: ${PRE.blocked.message}`);
+    else head(`✕ Sanity checks found a stop while ${stage}. Data quality says what.`);
   } else {
     const rejected = PRE.rejected > 0;
     box.className = `verdict ${rejected ? 'warn' : 'ok'}`;
-    box.replaceChildren(el('div', { class: 'head' }, rejected ? `! Sanity checks done: ${plural(PRE.rejected, 'record')} will be left out` : '✓ Sanity checks done, no errors observed'),
-      rejected ? el('ul', {}, PRE.records.map(r => el('li', {}, r.detail ?? r.code.replaceAll('_', ' ').toLowerCase(), `: ${plural(r.records, 'record')}`, r.sample.length ? el('span', { class: 'quiet' }, ` (${r.sample.join(', ')}${r.records > r.sample.length ? '…' : ''})`) : null)))
-        : el('div', { class: 'line quiet' }, `The engine read the files and settings and accepted ${count(PRE.accepted)} facilities.`));
+    head(rejected ? `! Sanity checks done: ${plural(PRE.rejected, 'record')} will be left out. Data quality shows which.` : '✓ Sanity checks done, no errors observed');
   }
   return box;
 }
@@ -883,7 +928,7 @@ function afterCheck() {
   if (note) note.textContent = paramsNote();
   const yaml = $('#yaml');
   if (yaml && PRE && !yamlDirty) yaml.value = PRE.yaml;
-  if (STEP === 1) renderVerdict(); else if (STEP === 2) renderEffective(); else if (STEP === 3) renderPlan();
+  if (STEP === 1) renderVerdict(); else if (STEP === 2) renderQuality(); else if (STEP === 3) renderEffective(); else if (STEP === 4) renderPlan();
   renderWhere();
 }
 
@@ -915,7 +960,176 @@ function check() {
   }, 350);
 }
 
-// --- step 2: what is in the files ---------------------------------------------------------------------------------
+// --- step 2: data quality: the engine's own verdict on the files, from the one check --------------------------------------
+
+const euros = v => (absent(v) ? gone : eur(v / 1e6));  // the answer holds euros; eur() takes millions
+const STATUS_NAMES = { supplied: 'supplied', zero: 'zero', not_applicable: 'not applicable', estimated: 'estimated', missing: 'missing' };
+const statusText = counts => Object.entries(counts).filter(([, n]) => n > 0).map(([status, n]) => `${STATUS_NAMES[status]} ${count(n)}`).join(' · ');
+
+function qcard(title, end, ...kids) {
+  return el('div', { class: 'card' }, el('h2', {}, title, end ? el('span', { class: 'end' }, end) : null), ...kids);
+}
+
+function tile(label, big, note, kind, words) {
+  return el('div', { class: `card tile${kind ? ` ${kind}` : ''}` }, el('div', { class: 'label' }, label),
+    el('div', { class: `big${words ? ' words' : ''}` }, big), note ? el('div', { class: 'note' }, note) : null);
+}
+
+function dataQuality(q) {
+  const verdict = el('div', { class: `verdict ${q.verdict.kind === 'stop' ? 'block' : q.verdict.kind}` }, el('div', { class: 'head' }, q.verdict.text));
+  if (!q.read) return [verdict, unreadCard(q)];
+  const t = q.tiles;
+  const tiles = el('div', { class: 'grid-4 stacked' },
+    tile('Facilities that go in', `${count(t.accepted)} of ${count(t.loaded)}`, t.left_out === null ? 'The engine stopped before it sorted them.' : `${count(t.left_out)} left out`),
+    tile('Exposure left out', euros(t.exposure_out), t.share === null ? null : `${pct(t.share)} of ${euros(t.exposure_total)} gross carrying amount`, t.exposure_out > 0 ? 'warn' : null),
+    tile('Stops the run', t.stops ?? 'Nothing', null, t.stops ? 'block' : 'ok', !!t.stops),
+    tile('Values missing', count(t.missing_values), `${plural(t.missing_columns, 'column')}, ${count(t.missing_in_left_out)} of them in rows left out`));
+  return [verdict, tiles, q.stops ? stopsCard(q) : null, leftOutCard(q), missingCard(q), reconCard(q), matrixCard(q), scenariosCard(q)];
+}
+
+function unreadCard(q) {
+  return qcard('The files were not read', null,
+    el('p', {}, 'The engine stopped before it could read the files, so there are no figures here.'),
+    q.stops ? el('p', { class: 'bad', style: 'margin-top:4px' }, q.stops.message) : null,
+    el('p', { class: 'quiet small', style: 'margin-top:4px' }, 'Go back to step 1 to change the files or the settings.'));
+}
+
+function stopsCard(q) {
+  const behind = q.stops.lines.map(i => q.lines[i]);
+  return qcard('What stops the run', null, el('p', { class: 'bad', style: 'margin-bottom:6px' }, q.stops.message),
+    behind.length ? el('div', { class: 'scroll-x' }, table(['File and problem', 'Records', 'Exposure', 'Portfolios', ''], behind.map(line => lineRows(q, line)), i => i === 1 || i === 2))
+      : el('p', { class: 'quiet small' }, 'No single record is behind this one.'));
+}
+
+function leftOutCard(q) {
+  if (!q.reconciliation) return qcard('Records left out', null, el('p', { class: 'quiet small' }, 'The engine stopped before it sorted the records, so none are listed.'));
+  if (!q.lines.length) return qcard('Records left out', null, el('p', { class: 'quiet small' }, 'None: the engine left no record out.'));
+  const all = el('a', { class: 'action', href: `/api/records.csv?check=${q.check}`, download: '' }, 'Download all as CSV');
+  const total = el('tr', { class: 'total' }, el('td', {}, 'Facilities left out, each counted once'), el('td', { class: 'num' }, count(q.total.facilities)),
+    el('td', { class: 'num' }, euros(q.total.exposure)), el('td', {}, q.total.portfolios.join(', ')), el('td', {}));
+  return qcard('Records left out', all,
+    el('div', { class: 'scroll-x' }, table(['File and problem', 'Records', 'Exposure', 'Portfolios', ''], [...q.lines.map(line => lineRows(q, line)), total], i => i === 1 || i === 2)),
+    el('p', { class: 'quiet small', style: 'margin-top:5px' }, 'Exposure is the gross carrying amount of a facility, the nominal undrawn of a commitment, and the allowance plus provision of an opening provision; an obligor has none. The total row is the facilities in the starting point below as left out.'));
+}
+
+function lineRows(q, line) {
+  const detail = el('tr', { class: 'sub', hidden: true }, el('td', { colspan: 5 }));
+  const show = el('button', { class: 'action', type: 'button' }, 'Show records');
+  show.onclick = () => {
+    detail.hidden = !detail.hidden;
+    show.textContent = detail.hidden ? 'Show records' : 'Hide records';
+    if (!detail.hidden) detail.firstChild.replaceChildren(recordsBox(q.check, line));
+  };
+  const main = el('tr', {},
+    el('td', {}, el('b', {}, line.file), ': ', line.detail ?? line.code.replaceAll('_', ' ').toLowerCase(), line.stops ? el('span', { class: 'chip', style: 'margin-left:6px' }, 'stops the run') : null),
+    el('td', { class: 'num' }, count(line.records)),
+    el('td', { class: 'num' }, line.kind === 'obligor' ? '' : euros(line.exposure), line.exposure_unknown ? el('span', { class: 'quiet' }, ` (${count(line.exposure_unknown)} without an amount)`) : null),
+    el('td', {}, line.portfolios.join(', ')),
+    el('td', {}, el('span', { class: 'slot-do' }, show, el('a', { class: 'action', href: `/api/records.csv?check=${q.check}&line=${line.id}`, download: '' }, 'Download as CSV'))));
+  return [main, detail];
+}
+
+function recordsBox(check, line) {
+  const host = el('div', { class: 'records' }, el('span', { class: 'quiet small' }, 'Reading the records…'));
+  const draw = async (offset = 0) => {
+    try {
+      const page = await api(`/api/records?check=${check}&line=${line.id}&offset=${offset}`);
+      host.replaceChildren(
+        el('div', { class: 'inrow', style: 'margin-bottom:5px' },
+          el('span', { class: 'quiet small' }, `${plural(page.total, 'record')} · showing ${page.total ? page.offset + 1 : 0} to ${Math.min(page.total, page.offset + page.page)}`),
+          el('button', { class: 'action', type: 'button', disabled: page.offset === 0, onclick: () => draw(Math.max(0, page.offset - page.page)) }, '← Previous'),
+          el('button', { class: 'action', type: 'button', disabled: page.offset + page.page >= page.total, onclick: () => draw(page.offset + page.page) }, 'Next →')),
+        el('div', { class: 'scroll-x' }, table(['Record', 'Row in file (from 0)', ...page.columns],
+          page.rows.map(r => el('tr', {}, el('td', {}, r.id), el('td', { class: 'num' }, count(r.row)), r.values.map(v => el('td', {}, v === null ? el('span', { class: 'quiet' }, gone) : String(v))))),
+          i => i === 1, 'preview')));
+    } catch (fault) {
+      host.replaceChildren(el('p', { class: 'notice block' }, `✕ ${fault.message}`));
+    }
+  };
+  draw();
+  return host;
+}
+
+function statusBar(counts) {
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  return el('div', { class: 'sbar', role: 'img', 'aria-label': statusText(counts) },
+    Object.entries(counts).filter(([, n]) => n > 0).map(([status, n]) => el('i', { class: `st-${status}`, style: `width:${(100 * n) / total}%`, title: `${STATUS_NAMES[status]}: ${count(n)}` })));
+}
+
+function columnRow(c) {
+  const missing = c.counts.missing;
+  const tail = !missing ? 'none missing' : `missing ${count(missing)}${c.left_out === null ? '' : `, ${count(c.left_out)} of them in rows left out`}`;
+  return el('details', { class: 'qcol' },
+    el('summary', {}, el('b', {}, c.column), statusBar(c.counts), el('span', { class: missing ? '' : 'quiet small' }, tail)),
+    el('div', { class: 'counts', style: 'padding-left:14px' }, `${statusText(c.counts)} · by portfolio:`),
+    Object.entries(c.by_portfolio).map(([portfolio, counts]) => el('div', { class: 'qsplit' }, el('span', {}, portfolio), statusBar(counts), el('span', { class: 'quiet' }, statusText(counts)))));
+}
+
+function missingCard(q) {
+  const m = q.missing;
+  return qcard('Missing values by column', null,
+    el('p', { class: 'quiet small', style: 'margin-bottom:5px' }, 'The status of every value as the engine reads it. Beside a missing count: how many of those values are in rows the engine left out. Where that is none, the engine did not need the column. An obligor with facilities in several portfolios is counted in each.'),
+    el('div', { class: 'swatches' }, m.statuses.map(status => el('span', {}, el('i', { class: `key st-${status}` }), STATUS_NAMES[status]))),
+    m.files.map(f => el('div', { style: 'margin-top:8px' },
+      el('h3', {}, f.file, el('span', { class: 'quiet small' }, ` ${plural(f.rows, 'row')}`)),
+      f.columns.map(columnRow),
+      f.folded.length ? el('p', { class: 'quiet small', style: 'margin-top:3px' }, `${plural(f.folded.length, 'column')} with every value supplied: ${f.folded.join(', ')}`) : null)));
+}
+
+function reconCard(q) {
+  const c = q.controls;
+  const controls = el('div', { style: 'margin-top:10px' }, el('h3', { style: 'margin-bottom:3px' }, 'The totals frozen with the files against those read from them'),
+    el('div', { class: 'scroll-x' }, table(['', 'Frozen with the files', 'Read from the files', 'Difference'],
+      c.map(r => {
+        const rows = r.item.endsWith('rows');
+        const show = v => (rows ? count(v) : euros(v));
+        return row([r.item, show(r.frozen), show(r.read), absent(r.frozen) || absent(r.read) ? gone : show(r.read - r.frozen)], i => i > 0);
+      }), i => i > 0)));
+  const r = q.reconciliation;
+  if (!r) return qcard('Loaded = accepted + left out', null, el('p', { class: 'quiet small' }, 'The engine stopped before it sorted the records, so there is no starting point to reconcile.'), controls);
+  const cells = x => [count(x.loaded_count), count(x.accepted_count), count(x.rejected_count), euros(x.loaded_gca), euros(x.accepted_gca), euros(x.rejected_gca),
+    euros(x.loaded_undrawn), euros(x.accepted_undrawn), euros(x.rejected_undrawn)];
+  const body = r.portfolios.flatMap(p => [
+    ...r.rows.filter(x => x.portfolio === p.portfolio).map(x => row([p.portfolio, x.stage ? `Stage ${x.stage}` : 'no stage', ...cells(x)], i => i > 1)),
+    row([el('td', {}, `Total ${p.portfolio}`), el('td', {}), ...cells(p).map(v => el('td', { class: 'num' }, v))], i => i > 1, { class: 'subtotal' })]);
+  body.push(row([el('td', {}, 'All portfolios'), el('td', {}), ...cells(r.total).map(v => el('td', { class: 'num' }, v))], i => i > 1, { class: 'total' }));
+  const head = ['Facilities', 'Gross carrying amount', 'Undrawn'].map(title => el('th', { class: 'num', colspan: 3, style: 'text-align:center' }, title));
+  const sub = [0, 1, 2].flatMap(() => ['Loaded', 'Accepted', 'Left out'].map(title => el('th', { class: 'num' }, title)));
+  return qcard('Loaded = accepted + left out', null,
+    el('p', { class: 'quiet small', style: 'margin-bottom:5px' }, 'The engine\'s starting point by portfolio and stage. Undrawn sits on the portfolio, so it is shown once, on Stage 1.'),
+    el('div', { class: 'scroll-x' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', { rowspan: 2 }, 'Portfolio'), el('th', { rowspan: 2 }, 'Stage'), head), el('tr', {}, sub)), el('tbody', {}, body))),
+    controls);
+}
+
+function matrixCard(q) {
+  return qcard('Rating transition files', null,
+    el('p', { class: 'quiet small', style: 'margin-bottom:5px' }, 'The engine\'s own check of each segment\'s matrix: every row sums to one, no cell is negative, default is absorbing, and the default rate rises with the grade.'),
+    el('div', { class: 'scroll-x' }, table(['Segment', 'File', 'Grades', 'Check'],
+      q.matrices.map(m => el('tr', {}, el('td', {}, el('b', {}, m.segment)), el('td', { class: 'mono' }, m.file ?? gone), el('td', { class: 'num' }, count(m.grades)),
+        el('td', { class: m.ok ? 'good' : 'bad' }, m.ok ? '✓ Passes' : `✕ ${m.message}`))), i => i === 2)));
+}
+
+function scenariosCard(q) {
+  return qcard('Scenarios', null,
+    el('p', { class: 'quiet small', style: 'margin-bottom:5px' }, 'For each scenario and variable, the values present out of countries times projection years. The source is the scenario\'s and the file\'s: the engine keeps no source for each value.'),
+    el('div', { class: 'scroll-x' }, table(['Scenario', 'Variable', 'Values present', 'Unit', 'Source', 'Missing'],
+      q.scenarios.map(s => el('tr', {}, el('td', {}, s.scenario), el('td', {}, s.variable),
+        el('td', { class: s.present < s.of ? 'bad num' : 'num' }, `${count(s.present)} of ${count(s.of)}`), el('td', {}, s.unit ?? gone), el('td', { class: 'quiet' }, s.source ?? gone),
+        el('td', { class: 'bad' }, s.absent.length ? `${s.absent.join(', ')}${s.absent_more ? ` and ${count(s.absent_more)} more` : ''}` : ''))), i => i === 2)));
+}
+
+function renderQuality() {
+  const box = $('#quality-body');
+  const q = PRE?.quality;
+  if (checking) box.replaceChildren(el('div', { class: 'verdict' }, el('div', { class: 'head' }, 'Running the sanity checks…')));
+  else if (!PRE) box.replaceChildren(el('div', { class: 'verdict' }, el('div', { class: 'head' }, 'Not checked yet. They run once the files are in use.')));
+  else if (!q) box.replaceChildren(el('p', { class: 'notice block' }, '✕ This server started before the page changed. Stop it with Ctrl+C and start it again.'));
+  else if (q.fault) box.replaceChildren(el('div', { class: 'verdict block' }, el('div', { class: 'head' }, `✕ The check of the data failed: ${q.fault.message}`)));
+  else box.replaceChildren(...dataQuality(q).filter(Boolean));
+  renderWhere();
+}
+
+// --- step 3: what is in the files ---------------------------------------------------------------------------------
 
 function fileCard(name, file, summary, ...body) {
   return el('details', { class: 'file', open: true }, el('summary', {}, el('b', {}, file), el('span', { class: 'quiet' }, summary)), el('div', { class: 'body' }, body));
@@ -1176,7 +1390,7 @@ function zTable() {
   return el('div', { class: 'scroll-x' }, table(headers, rows));
 }
 
-// --- step 3: run -------------------------------------------------------------------------------------------------------
+// --- step 4: run -------------------------------------------------------------------------------------------------------
 
 const CHANGE_NAMES = { scenarios: 'new scenarios', segments: 'segment settings and models', terminal_policies: 'paths after 2029', balance_sheet: 'yearly volumes', assignments: 'segment assignments', reporting: 'reporting classes', additional_values: 'extra driver values' };
 const changeNames = () => (DOC ? adjusted().map(name => CHANGE_NAMES[name]) : []);
@@ -1302,7 +1516,7 @@ async function poll() {
   } else if (job.kind === 'run' && job.state === 'sealed' && job.run_id) {
     finishedAt = new Date().toISOString();
     await selectRun(job.run_id);
-    if (STEP === 3) goTo(4);
+    if (STEP === 4) goTo(5);
   } else if (job.kind === 'rerun') {
     renderRuns();
   } else {
@@ -1312,7 +1526,7 @@ async function poll() {
   renderWhere();
 }
 
-// --- step 4: outcomes -------------------------------------------------------------------------------------------------
+// --- step 5: outcomes -------------------------------------------------------------------------------------------------
 
 function settingsOf(run) {
   const parts = run.variant === DEFAULTS.variant ? [] : [variantName(run.variant)];
@@ -1361,7 +1575,7 @@ async function selectRun(id) {
     $('#result-head').replaceChildren(el('p', { class: 'notice block' }, `✕ ${fault.message}. Nothing from this run is shown.`));
     $('#result-body').replaceChildren();
   }
-  if (STEP === 4) { renderRunSelect(); renderRuns(); renderResult(); }
+  if (STEP === 5) { renderRunSelect(); renderRuns(); renderResult(); }
   renderWhere();
 }
 
@@ -1391,7 +1605,7 @@ function renderResult() {
   head.replaceChildren(...[
     el('p', { class: 'sub' }, `${settingsOf(run)}.${left ? ` ${plural(left, 'record')} left out.` : ''}`),
     el('div', { class: 'actions' }, link('report', 'Excel workbook'), link('summary', 'Summary'), link('log', 'Run log'),
-      el('button', { class: 'action', type: 'button', disabled: !run.replay.possible || run.status === 'BLOCKED' || jobRunning, title: run.replay.possible ? 'Runs it again and confirms that every output matches' : run.replay.reason, onclick: async () => { await startJob('/api/rerun', { run_id: run.run_id }); goTo(3); } }, 'Check it reproduces'),
+      el('button', { class: 'action', type: 'button', disabled: !run.replay.possible || run.status === 'BLOCKED' || jobRunning, title: run.replay.possible ? 'Runs it again and confirms that every output matches' : run.replay.reason, onclick: async () => { await startJob('/api/rerun', { run_id: run.run_id }); goTo(4); } }, 'Check it reproduces'),
       compare),
     run.blocked ? el('p', { class: 'notice block' }, `✕ This run stopped. ${run.blocked.message}`) : null,
     !run.blocked && !run.results ? el('p', { class: 'notice warn' }, `! No summary for this run: ${run.unreadable}`) : null].filter(Boolean));

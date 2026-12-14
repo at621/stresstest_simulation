@@ -21,6 +21,8 @@ from its own site, and takes added files up to a fixed size only.
 """
 
 import argparse
+import csv
+import io
 import json
 import os
 import re
@@ -48,6 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "notebooks"))  # nb
 
 import guide
 import preflight
+import quality
 
 import nbtools as nb
 from stress.cli import EXIT_BLOCKED, EXIT_ERROR, EXIT_NOT_REPRODUCED, EXIT_OK, STEPS
@@ -121,6 +124,7 @@ OUTCOME_LINE = re.compile(r"blocked at .*|reproduced: .*|NOT reproduced.*|input 
 BLOCKED_LINE = re.compile(r"(?:blocked at [^:]+:|stress\s+\[[^\]]+\]) [A-Z][A-Z0-9_]*: (.*)")
 RUN_ROUTE = re.compile(r"/api/runs/([^/]+)(?:/(report|summary|log))?")
 INPUT_ROUTE = re.compile(r"/api/inputs/([^/]+)(?:/(preview|matrix))?")
+RECORDS_ROUTE = re.compile(r"/api/records(\.csv)?")
 FILE_ROUTE = re.compile(r"/api/files/([a-z_]+)")
 RUN_NAME = re.compile(r"\d{8}T\d{4}Z-[\w+.-]+")
 SETUP_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")  # one file name, no path in it
@@ -192,6 +196,35 @@ def without_temp_paths(value):
     if value is None or isinstance(value, (bool, int, float)):
         return value
     return without_temp_paths(str(value))  # anything else goes out as its text
+
+
+def csv_cell(value) -> str:
+    """A cell of a CSV a spreadsheet may open: text that starts like a formula is kept as text."""
+    if value is None:
+        return ""
+    text = str(value)
+    return "'" + text if isinstance(value, str) and text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+def records_csv(held: dict, one: bool) -> bytes:
+    """Records as a CSV with a header row. One line's records come with its own columns; all of them
+    come with the reason, the file and the problem, and the columns' values together in one cell."""
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\r\n")
+    if one:
+        (item,) = held.values()
+        writer.writerow(["record_id", "row_in_file", *[csv_cell(c) for c in item["line"]["columns"]]])
+        for entry in item["entries"]:
+            writer.writerow([csv_cell(entry["id"]), entry["row"], *[csv_cell(v) for v in entry["values"]]])
+    else:
+        writer.writerow(["reason", "file", "problem", "record_id", "row_in_file", "values"])
+        for item in held.values():
+            line = item["line"]
+            problem = line["detail"] or line["code"].replace("_", " ").lower()
+            for entry in item["entries"]:
+                shown = "; ".join(f"{c}={'' if v is None else v}" for c, v in zip(line["columns"], entry["values"], strict=True))
+                writer.writerow([line["code"], line["file"], csv_cell(problem), csv_cell(entry["id"]), entry["row"], csv_cell(shown)])
+    return out.getvalue().encode("utf-8")
 
 
 def file_limit(name: str, hosted: bool) -> int:
@@ -659,6 +692,11 @@ class Control:
         self._holding = tempfile.TemporaryDirectory(prefix="stress-room-files-", ignore_cleanup_errors=True)
         self.held = Path(self._holding.name)  # files added on the page, until they join a set
         self.added: dict[str, dict] = {}
+        # The records behind the latest sanity check, kept here so that a page of them or a CSV is not another
+        # run of the engine. A request for an earlier check is refused: its records are no longer these files'.
+        self._checks = threading.Lock()
+        self.checked = 0
+        self.kept: dict[int, dict] = {}
         # A held file, its check and its line on the list change together. Taken before `lock`, never after.
         self._files = threading.Lock()
 
@@ -744,19 +782,40 @@ class Control:
             doc = checked_document(form, inputs)
             if preflight.needs_specification(doc) or next(r for r in inputs if r["inputs"] == doc["run"]["inputs"])["runnable"]:
                 raise
-            verdict = preflight.dry_run(run_config(doc))
+            verdict = self.remember(preflight.dry_run(run_config(doc)))
             return {**verdict, "needs_specification": False, "shown": "", "yaml": specification_text(doc, SPECS)}
         if flags is None:
             with tempfile.TemporaryDirectory(prefix="stress-preflight-") as temp:
                 path = Path(temp) / "specification.yaml"
                 path.write_text(specification_text(doc, None), encoding="utf-8", newline="\n")
-                verdict = preflight.dry_run(specification_config(path))
+                verdict = self.remember(preflight.dry_run(specification_config(path)))
             shown = self.command(["run", "--specification", from_root(SPECS / f"{name}.yaml")])[1]
         else:
-            verdict = preflight.dry_run(run_config(doc))
+            verdict = self.remember(preflight.dry_run(run_config(doc)))
             shown = self.command(flags)[1]
         return {**verdict, "needs_specification": flags is None, "shown": shown,
                 "yaml": specification_text(doc, SPECS)}
+
+    def remember(self, verdict: dict) -> dict:
+        """Number this check and keep the records behind its lines, taking them out of the answer: the
+        page asks for them twelve at a time. Only the latest check's records are kept."""
+        data = verdict["quality"]
+        held = {line["id"]: {"line": {k: v for k, v in line.items() if k != "entries"}, "entries": line.pop("entries")}
+                for line in data.get("lines", [])}
+        with self._checks:
+            self.checked += 1
+            data["check"] = self.checked
+            self.kept = {self.checked: held}
+        return verdict
+
+    def records_of(self, check: int, line: int | None) -> dict | None:
+        """One line's records of the latest check, or every line's when no line is named. None when
+        `check` is not the latest, or the line is not in it."""
+        with self._checks:
+            held = self.kept.get(check)
+        if held is None or (line is not None and line not in held):
+            return None
+        return held if line is None else {line: held[line]}
 
     def start_run(self, form: dict) -> Job:
         """Start exactly what the page showed: the flags, or the file saved under the name shown. The
@@ -969,12 +1028,37 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, guide.step_one())
         elif path == "/api/setup":
             self._json(200, setup_of(query, control.runs_dir))
+        elif RECORDS_ROUTE.fullmatch(path):
+            self._records(path.endswith(".csv"), query)
         elif inputs:
             self._inputs(unquote(inputs[1]), inputs[2], query)
         elif run:
             self._run(unquote(run[1]), run[2])
         else:
             self._json(404, {"error": "not found"})
+
+    def _records(self, as_csv: bool, query: dict) -> None:
+        """The records behind one line of the latest sanity check, a page of them or as a CSV."""
+        try:
+            check = int(query["check"])
+            line = int(query["line"]) if "line" in query else None
+            offset = max(0, int(query.get("offset", "0")))
+        except (KeyError, ValueError) as exc:
+            raise Refused("name the check, and the line if it is one") from exc
+        if not as_csv and line is None:
+            raise Refused("name the line")
+        held = self.control.records_of(check, line)
+        if held is None:
+            self._json(409, {"error": "These records belong to an earlier check. Check again, and then look at them."})
+        elif not as_csv:
+            shown, entries = held[line]["line"], held[line]["entries"]
+            self._json(200, {"check": check, "line": line, "total": len(entries), "offset": offset,
+                             "page": quality.RECORDS_PAGE, "columns": shown["columns"],
+                             "rows": entries[offset:offset + quality.RECORDS_PAGE]})
+        else:
+            name = f"records-check-{check}" + ("" if line is None else f"-line-{line}")
+            self._send(200, records_csv(held, line is not None), "text/csv; charset=utf-8",
+                       Content_Disposition=f'attachment; filename="{name}.csv"')
 
     def _inputs(self, name: str, what: str | None, query: dict) -> None:
         """One input set by its hash. Only a name of that form reaches a file, as in nbtools."""
