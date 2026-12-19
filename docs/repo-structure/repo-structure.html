@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Stress engine: what each folder holds (A3 landscape)</title>
+<meta name="claude:search" content="A one-page A3 landscape map of the stress engine repository's folders. Each top-level folder gets a card saying what it is for, what is inside it, who may write there and whether git keeps it: the engine, the one-off steps, the tests, the input sets, the run folders, the documents, the control room, the notebooks and the Claude Code and CI settings, with the root files, the local-only folders and where new things go. It works like an annotated directory tree or folder guide, for screen or print.">
+<style>
+  @page { size: A3 landscape; margin: 0; }
+  :root {
+    --ink: #17202b; --ink2: #4d5868; --line: #dde2e8; --band: #f5f7f9;
+    --eng: #2652c4; --eng-s: #edf2fc; --eng-l: #a8bbea;
+    --once: #9a5900; --once-s: #fbf2e3; --once-l: #e3b673;
+    --ok: #276f50; --ok-s: #e5f4ec; --ok-l: #9fceb6;
+    --use: #07788a; --use-s: #e1f4f6; --use-l: #8fcbd4;
+    --file: #4b5665; --file-s: #eceff3; --file-l: #aab3bf;
+    --doc: #7a4590; --doc-s: #f5ecf8; --doc-l: #cfaede;
+    --set: #b3302d; --set-s: #fcebea; --set-l: #e3a19f;
+    --mono: Consolas, "Cascadia Mono", "IBM Plex Mono", monospace;
+  }
+  * { box-sizing: border-box; min-width: 0; }
+  html, body { margin: 0; background: #e9ecf0; color: var(--ink);
+    font-family: "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .wrap { overflow: auto; padding: 24px; }
+  .sheet { width: 1587px; height: 1122px; margin: 0 auto; background: #fff; overflow: hidden;
+    box-shadow: 0 2px 12px rgba(0,0,0,.12); padding: 20px 28px 14px;
+    display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; gap: 11px; }
+  @media print {
+    html, body { background: #fff; }
+    .wrap { padding: 0; overflow: visible; }
+    .sheet { width: 420mm; height: 297mm; box-shadow: none; margin: 0; }
+  }
+  code { font-family: var(--mono); font-size: .95em; }
+  p, ul { margin: 0; }
+  ul { list-style: none; padding: 0; }
+
+  /* header */
+  .head { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 28px; align-items: end; }
+  .head h1 { margin: 0; font-size: 30px; line-height: 34px; letter-spacing: -.3px; }
+  .head h1 code { font-size: 26px; color: var(--ink2); font-weight: 600; margin-left: 6px; }
+  .head p { margin-top: 6px; font-size: 13px; line-height: 18px; color: var(--ink2); }
+  .head p code { color: var(--ink); font-size: 12px; }
+  .legend { display: grid; gap: 3px; font-size: 10.5px; line-height: 15px; color: var(--ink2); }
+  .legend li { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+
+  /* badges */
+  .bd { display: inline-block; font-size: 9px; line-height: 13px; font-weight: 700; letter-spacing: .2px; padding: 0 5px;
+    border-radius: 99px; border: 1px solid; white-space: nowrap; vertical-align: 1px; font-family: "Segoe UI", system-ui, sans-serif; }
+  .bd.lock { color: #fff; background: var(--file); border-color: var(--file); }
+  .bd.out { color: var(--ink2); background: #fff; border-color: var(--ink2); border-style: dashed; }
+  .bd.blk { color: #fff; background: var(--set); border-color: var(--set); }
+
+  /* the folder grid */
+  .grid { display: grid; grid-template-columns: 338px 288px 302px minmax(0, 1fr) 252px; gap: 12px; }
+  .col { display: grid; gap: 12px; }
+  .fd { border: 1.5px solid var(--c-l); border-radius: 9px; background: #fff; overflow: hidden;
+    display: flex; flex-direction: column; }
+  .fd > header { background: var(--c-s); padding: 6px 10px 7px; border-bottom: 1px solid var(--c-l); }
+  .fd .kk { display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    font-size: 9.5px; line-height: 13px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: var(--c); }
+  .fd .kk .bds { display: flex; gap: 3px; text-transform: none; letter-spacing: .2px; }
+  .fd h2 { margin: 1px 0 0; font-size: 17px; line-height: 21px; display: flex; align-items: baseline; gap: 8px; }
+  .fd h2 code { font-size: 16.5px; }
+  .fd h2 .n { margin-left: auto; font-size: 9.5px; font-weight: 600; color: var(--ink2); }
+  .fd header p { margin-top: 2px; font-size: 10.5px; line-height: 14px; color: var(--ink2); }
+  .fd header p code { color: var(--ink); }
+  .eng { --c: var(--eng); --c-s: var(--eng-s); --c-l: var(--eng-l); }
+  .once { --c: var(--once); --c-s: var(--once-s); --c-l: var(--once-l); }
+  .ok { --c: var(--ok); --c-s: var(--ok-s); --c-l: var(--ok-l); }
+  .use { --c: var(--use); --c-s: var(--use-s); --c-l: var(--use-l); }
+  .file { --c: var(--file); --c-s: var(--file-s); --c-l: var(--file-l); }
+  .doc { --c: var(--doc); --c-s: var(--doc-s); --c-l: var(--doc-l); }
+  .set { --c: var(--set); --c-s: var(--set-s); --c-l: var(--set-l); }
+
+  /* contents: one flowing line per entry */
+  .t { padding: 1px 10px 6px; }
+  .t li { padding: 3px 0; border-top: 1px solid var(--line); font-size: 10.4px; line-height: 14px; color: var(--ink2); }
+  .t li:first-child, .t li.gh + li { border-top: 0; }
+  .t .nm { font: 700 10.6px/14px var(--mono); color: var(--ink); margin-right: 6px; }
+  .t .st { display: inline-block; margin-right: 6px; font: 700 9px/12px var(--mono); color: var(--c); background: var(--c-s);
+    border: 1px solid var(--c-l); border-radius: 3px; padding: 0 3px; vertical-align: 1px; }
+  .t b { color: var(--ink); font-weight: 600; }
+  .t code { color: var(--ink); font-size: 10px; }
+  .t .fl { display: block; margin-top: 1px; font: 9.6px/12.8px var(--mono); color: #6b7684; }
+  .t li.gh { border-top: 0; padding: 5px 0 0; font-size: 9.2px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--c); }
+  .t li.gh:first-child { padding-top: 3px; }
+  .t li.gh span { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--ink2); }
+  .t li.lk { background: var(--file-s); border-radius: 5px; padding-left: 6px; padding-right: 6px; border-top: 0; margin: 1px 0; }
+  /* contents: name and value side by side */
+  .kv { padding: 1px 10px 6px; display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 10px; }
+  .kv li { display: contents; }
+  .kv li > * { padding: 2px 0; border-top: 1px solid var(--line); font-size: 10.4px; line-height: 14px; color: var(--ink2); }
+  .kv li:first-child > *, .kv li.gh + li > * { border-top: 0; }
+  .kv .nm { font: 700 10.6px/14px var(--mono); color: var(--ink); }
+  .kv li.in .nm { padding-left: 13px; }
+  .kv li.gh > * { grid-column: 1 / -1; border-top: 0; padding: 5px 0 0; font-size: 9.2px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--c); }
+  .kv li.gh > * span { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--ink2); }
+  .kv code { color: var(--ink); font-size: 9.6px; }
+  .kv b { color: var(--ink); font-weight: 600; }
+  .fd .ft { margin: auto 10px 8px; padding: 3px 7px; font-size: 9.6px; line-height: 12.8px; color: var(--ink2); background: var(--band); border-radius: 5px; }
+  .fd .ft code { color: var(--ink); font-size: 9.4px; }
+  .fd .ft b { color: var(--ink); }
+
+  /* the band below */
+  .below { display: grid; grid-template-columns: 650px minmax(0, 1fr) minmax(0, 1.12fr); gap: 12px; }
+  .box { border: 1.5px solid var(--line); border-radius: 9px; padding: 7px 11px 8px; font-size: 10px; line-height: 13.3px; color: var(--ink2); background: var(--band); }
+  .box .k { display: block; font-size: 9.5px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: var(--ink2); }
+  .box h3 { margin: 0 0 3px; font-size: 13.5px; line-height: 17px; color: var(--ink); }
+  .box ul.l { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 1.5px 9px; }
+  .box ul.l li { display: contents; }
+  .box ul.l > li > code { color: var(--ink); font-size: 9.8px; font-weight: 700; white-space: nowrap; }
+  .box ul.l > li > b { color: var(--ink); font-size: 9.8px; white-space: nowrap; }
+  .box ul.l span { font-size: 9.9px; }
+  .box ul.l span code { color: var(--ink); font-size: 9.6px; }
+  .box ul.two { grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); column-gap: 9px; }
+
+  /* footer */
+  .foot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: center; border-top: 1px solid var(--line); padding-top: 7px; }
+  .foot .cmds { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+  .foot .cmds code { font-size: 9.6px; line-height: 15px; background: var(--band); border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; color: var(--ink); white-space: nowrap; }
+  .foot .cmds b { font-size: 9.6px; line-height: 17px; color: var(--ink2); font-weight: 700; margin-right: 2px; }
+  .foot .src { font-size: 9.4px; line-height: 12.5px; color: var(--ink2); text-align: right; justify-self: end; }
+  .foot .src code { font-size: 9px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<main class="sheet">
+
+  <header class="head">
+    <div>
+      <h1>The repository: what each folder holds<code>stresstest_repo/</code></h1>
+      <p>One card for each folder that git keeps at the top of the repository: what it is for, what is inside it and who may write there. The code has two parts that never import each other: <b>foundation/</b> builds the starting files once, and <b>src/stress/</b> is the engine that runs on them. How a run moves from the inputs to the reports is in the design, <code>docs/stress-engine-code-flow.html</code>.</p>
+    </div>
+    <ul class="legend">
+      <li><span class="bd lock">locked</span>only the one-off steps or a run write it</li>
+      <li><span class="bd out">not in git</span>it stays on this machine</li>
+      <li><span class="bd blk">blocked</span>Claude Code may not read it</li>
+      <li>No badge: people and Claude Code edit it, and git keeps it.</li>
+    </ul>
+  </header>
+
+  <div class="grid">
+
+    <!-- column 1: the engine -->
+    <section class="fd eng">
+      <header>
+        <div class="kk">Engine code</div>
+        <h2><code>src/stress/</code><span class="n">58 files</span></h2>
+        <p>The engine, installed as the Python package <code>stress</code>. One folder for each run step, R1 to R11, and <code>cli.py</code> calls them in order.</p>
+      </header>
+      <ul class="t">
+        <li class="gh">Shared by every step</li>
+        <li><span class="nm">cli.py</span>The commands <code>stress run</code>, <code>report</code>, <code>rerun</code> and <code>compare</code>. The only module that calls the steps.</li>
+        <li><span class="nm">contracts/</span>The tables the steps hand on, the input schema, value status and errors.<span class="fl">inputs · tables · run · errors · status · specification · preparation · artifacts · checks</span></li>
+        <li><span class="nm">models/</span>Each segment's PD, LGD and prepayment model, its coefficients inside the function. <code>registry.py</code> is the closed list.<span class="fl">p01 mortgages · p02 consumer · p03 SME · p04 CRE · p05 corporate · p06 sovereigns and banks</span></li>
+        <li class="gh">One folder per run step</li>
+        <li><span class="nm">lineage/</span><span class="st">R1 · R11</span>Opens the run folder, then seals it with its manifest.</li>
+        <li><span class="nm">ingest/</span><span class="st">R2</span>Loads the input set and checks every file's hash.<span class="fl">shape · specification</span></li>
+        <li><span class="nm">validate/</span><span class="st">R3</span>Scope, matrix and grade checks; rejects records, routes the rest.<span class="fl">sicr</span></li>
+        <li><span class="nm">scenario/</span><span class="st">R4</span>Property indices and each model's Z-score, by year and scenario.</li>
+        <li><span class="nm">cashflows/</span><span class="st">R5</span>The contractual schedule. The only step that makes cash flows.</li>
+        <li><span class="nm">params/</span><span class="st">R6</span>From each year's Z: PiT matrices, PD curves, LGD, prepayment, EAD.<span class="fl">matrix · pd · lgd · prepay · ead · terminal · store · assessment</span></li>
+        <li><span class="nm">projection/</span><span class="st">R7</span>Moves facilities between grades and stages, year by year.<span class="fl">kernels · dynamic</span></li>
+        <li><span class="nm">ecl/</span><span class="st">R8</span>Year-end provisions, on and off the balance sheet.<span class="fl">kernels · climate</span></li>
+        <li><span class="nm">accounting/</span><span class="st">R9</span>Stock to flow: the charge is closing minus opening.</li>
+        <li><span class="nm">report/</span><span class="st">R10</span>The summary, the workbook, the CSV reports, run comparisons.<span class="fl">excel · comparison · template · assessment</span></li>
+        <li><span class="nm">capital/</span><span class="st">R10</span>Capital floor functions and the NPE backstop, for the analyses.<span class="fl">assessment · npe</span></li>
+      </ul>
+      <p class="ft"><b>params/</b> and <b>ecl/</b> each hold a <code>CLAUDE.md</code> with the rules for that step.</p>
+    </section>
+
+    <!-- column 2: one-off steps and tests -->
+    <div class="col" style="grid-template-rows: auto minmax(0, 1fr)">
+      <section class="fd once">
+        <header>
+          <div class="kk">One-off code</div>
+          <h2><code>foundation/</code><span class="n">17 files</span></h2>
+          <p>The one-off steps, O1 to O4. They run once, and their only products are files.</p>
+        </header>
+        <ul class="t">
+          <li><span class="nm">transcribe/</span><span class="st">O1</span>Reads the requirements and writes the data in <code>docs/spec/</code>.<span class="fl">markdown · targets · scenarios · oracles</span></li>
+          <li><span class="nm">matrices/</span><span class="st">O2</span>The rating transition matrices, one per segment.</li>
+          <li><span class="nm">synth/</span><span class="st">O3 · O4</span>The synthetic book and its opening allowances; freezes the set and names it by its hash.<span class="fl">generate · allowances · inputset · config · analysis</span></li>
+          <li><span class="nm">parameter_set.yaml</span>Proposed parameters, awaiting the owner.</li>
+          <li><span class="nm">scenarios.yaml</span>Synthetic scenarios beyond the §6.2 paths.</li>
+        </ul>
+        <p class="ft">Run with <code>python -m foundation.transcribe</code> and <code>python -m foundation.synth</code>.</p>
+      </section>
+      <section class="fd ok">
+        <header>
+          <div class="kk">Tests</div>
+          <h2><code>tests/</code><span class="n">82 files</span></h2>
+          <p>Each test names the requirement, acceptance case or control it checks.</p>
+        </header>
+        <ul class="t">
+          <li><span class="nm">unit/</span><b>30 files:</b> how each module behaves, with property tests.</li>
+          <li><span class="nm">acceptance/</span><b>36 tests,</b> one per acceptance case, each against its oracle in <code>docs/spec/</code>.</li>
+          <li><span class="nm">controls/</span><b>9 files:</b> the required rejections, the repository rules, the guard hook, the factory.</li>
+          <li><span class="nm">builders.py · support.py · conftest.py</span>Shared helpers and fixtures.</li>
+          <li><span class="nm">traceability.py</span>Regenerates the traceability files.</li>
+          <li><span class="nm">ci_gate.py</span>What CI runs.</li>
+          <li><span class="nm">githooks/</span>The <code>pre-commit</code> gate.</li>
+        </ul>
+        <p class="ft">Run with <code>uv run pytest -n auto</code>, one worker per core.</p>
+      </section>
+    </div>
+
+    <!-- column 3: inputs and runs -->
+    <div class="col" style="grid-template-rows: auto minmax(0, 1fr)">
+      <section class="fd file">
+        <header>
+          <div class="kk">Written only by code<span class="bds"><span class="bd lock">locked</span></span></div>
+          <h2><code>inputs/</code><span class="n">97 files</span></h2>
+          <p>Input sets, each a folder named by the hash of its content. O2 to O4 write a set once; R2 checks every file against the hash.</p>
+        </header>
+        <ul class="t">
+          <li class="gh">The sets in git</li>
+          <li><span class="nm">5a296ffe0e198705/</span><b>The full book:</b> 10,000 facilities, €11bn.</li>
+          <li><span class="nm">d86a3b43d8c3bda3/</span><b>The sample,</b> a tenth: the control room's small set.</li>
+          <li><span class="nm">57bf340d… ffd95cf1…</span>Both, before the extra scenarios. Replaced.</li>
+          <li><span class="nm">d62d0386… 70a9337b… 514ed0e8… 32415eb9…</span>An older form, which the engine stops on at R2.</li>
+        </ul>
+        <ul class="kv">
+          <li class="gh"><b>Inside one set</b></li>
+          <li><span class="nm">facilities</span><span>The loans and their terms.</span></li>
+          <li><span class="nm">obligors</span><span>The borrowers.</span></li>
+          <li><span class="nm">commitments</span><span>Undrawn amounts.</span></li>
+          <li><span class="nm">opening_provisions</span><span>Allowances at the end of 2026.</span></li>
+          <li><span class="nm">matrices/</span><span>A transition matrix per segment.</span></li>
+          <li><span class="nm">scenarios.yaml</span><span>Each scenario's path.</span></li>
+          <li><span class="nm">parameter_set.yaml</span><span>Segments, models, settings.</span></li>
+          <li><span class="nm">manifest.json</span><span>Hashes, row counts, totals.</span></li>
+          <li><span class="nm">approval.json</span><span>The owner's approval.</span></li>
+        </ul>
+        <ul class="t">
+          <li class="gh">Also here</li>
+          <li><span class="nm">bank/</span>Possibly the future place for real data (OPS-05). <span class="bd out">not in git</span> <span class="bd blk">blocked</span></li>
+        </ul>
+      </section>
+      <section class="fd file">
+        <header>
+          <div class="kk">Written only by code<span class="bds"><span class="bd lock">locked</span><span class="bd out">not in git</span></span></div>
+          <h2><code>runs/</code><span class="n">1 file in git</span></h2>
+          <p>One folder per run, sealed by R11; nothing in it changes after. Only <code>README.md</code> is in git.</p>
+        </header>
+        <ul class="kv">
+          <li><span class="nm">&lt;run_id&gt;/</span><span>Time, variant and hash.</span></li>
+          <li class="in"><span class="nm">manifest.json</span><span>Every input's and output's hash.</span></li>
+          <li class="in"><span class="nm">config.yaml</span><span>The run as it was started.</span></li>
+          <li class="in"><span class="nm">run.log</span><span>What each step did, and when.</span></li>
+          <li class="in"><span class="nm">data/</span><span>A copy of the input set used.</span></li>
+          <li class="in"><span class="nm">results/</span><span>18 tables, R3 to R9 and analyses.</span></li>
+          <li class="in"><span class="nm">&nbsp;&nbsp;reports/</span><span>Summary, workbook, 29 CSVs.</span></li>
+          <li><span class="nm">comparisons/</span><span>What <code>stress compare</code> writes.</span></li>
+        </ul>
+      </section>
+    </div>
+
+    <!-- column 4: documents -->
+    <section class="fd doc">
+      <header>
+        <div class="kk">Documents</div>
+        <h2><code>docs/</code><span class="n">119 files</span></h2>
+        <p>Each document in its own folder, with everything that belongs to it.</p>
+      </header>
+      <ul class="t">
+        <li class="gh">Start here</li>
+        <li><span class="nm">stress-engine-code-flow.html</span><b>The design.</b> It leads the other documents.</li>
+        <li><span class="nm">architecture.md</span>Repository rules; open items for the owner.</li>
+        <li><span class="nm">assumptions.md</span>Assumptions, and conflicts between documents.</li>
+        <li><span class="nm">runbook.md</span>Running, rerunning and rebuilding inputs.</li>
+        <li><span class="nm">implementation-status.md</span>What the October 2026 review delivered.</li>
+        <li class="lk"><span class="nm">spec/</span><span class="bd lock">locked</span> The requirements, and the targets, scenarios and 36 oracles O1 takes from them.</li>
+        <li class="gh">Tracking</li>
+        <li><span class="nm">traceability/</span>Each requirement's status, tests and code.</li>
+        <li><span class="nm">source-register/</span>The sources and their approvals.</li>
+        <li><span class="nm">settled-items/</span>Decided and built, kept as written.</li>
+        <li class="gh">Reviews and specifications</li>
+        <li><span class="nm">eba-2027-review/</span>Review findings, a plan, and the input and run specification.</li>
+        <li><span class="nm">examples/</span>An example run specification.</li>
+        <li><span class="nm">benchmarks/</span>Published EBA 2025 results to set runs beside.</li>
+        <li class="gh">Explainers and decks</li>
+        <li><span class="nm">technical-implementation/</span>The technical document: markdown, PDF, images.</li>
+        <li><span class="nm">staging/ · pd-curves/ · input-data/</span>One explainer page each.</li>
+        <li><span class="nm">run-inputs/ · run-workflow/</span>Pages built by script, with their <code>sources/</code>.</li>
+        <li><span class="nm">factory/</span>How the software factory works.</li>
+        <li><span class="nm">status-deck/</span>The status deck's slides.</li>
+        <li><span class="nm">img/</span>The README's two diagrams.</li>
+      </ul>
+    </section>
+
+    <!-- column 5: tools and settings -->
+    <div class="col" style="grid-template-rows: auto auto auto minmax(0, 1fr)">
+      <section class="fd use">
+        <header>
+          <div class="kk">Tools that use the engine</div>
+          <h2><code>control_room/</code><span class="n">11 files</span></h2>
+          <p>A local page that takes a run through five steps. It sits outside <code>src/</code>, so it never changes the engine.</p>
+        </header>
+        <ul class="t">
+          <li><span class="nm">server.py</span>Serves the page, on the small or large book.</li>
+          <li><span class="nm">index.html</span>The page.</li>
+          <li><span class="nm">preflight.py · quality.py · guide.py</span>The checks before a run, data quality, what each file must hold.</li>
+          <li><span class="nm">small_set.py</span>Cuts the small set.</li>
+          <li><span class="nm">test_*.py</span>Its own tests.</li>
+        </ul>
+      </section>
+      <section class="fd use">
+        <header>
+          <div class="kk">Tools that use the engine</div>
+          <h2><code>notebooks/</code><span class="n">6 files</span></h2>
+          <p>Jupyter notebooks that start a run and read it back.</p>
+        </header>
+        <ul class="t">
+          <li><span class="nm">01 – 04</span>A full run, the annual PD, the input data, the loan term structure.</li>
+          <li><span class="nm">nbtools.py</span>Shared helpers.</li>
+        </ul>
+      </section>
+      <section class="fd set">
+        <header>
+          <div class="kk">Claude Code settings</div>
+          <h2><code>.claude/</code><span class="n">10 files</span></h2>
+        </header>
+        <ul class="t">
+          <li><span class="nm">settings.json</span>What Claude Code may not touch; the hooks.</li>
+          <li><span class="nm">hooks/</span><code>guard_paths.py</code> blocks protected paths; <code>test_gate.py</code> runs the tests.</li>
+          <li><span class="nm">agents/</span>Planner, builder, change-reviewer.</li>
+          <li><span class="nm">skills/</span><code>/improve</code> and <code>/factory</code>.</li>
+        </ul>
+      </section>
+      <section class="fd set">
+        <header>
+          <div class="kk">GitHub settings</div>
+          <h2><code>.github/</code><span class="n">2 files</span></h2>
+        </header>
+        <ul class="t">
+          <li><span class="nm">workflows/</span>CI on every pull request and push to <code>main</code>.</li>
+          <li><span class="nm">ISSUE_TEMPLATE/</span>The change request form.</li>
+        </ul>
+      </section>
+    </div>
+  </div>
+
+  <div class="below">
+    <section class="box">
+      <span class="k">At the root</span>
+      <h3>The files beside the folders</h3>
+      <ul class="l two">
+        <li><code>README.md</code><span>What the engine is, setup and use.</span></li>
+        <li><code>pyproject.toml</code><span>The package, its dependencies, tool settings.</span></li>
+        <li><code>CLAUDE.md</code><span>How Claude Code works here.</span></li>
+        <li><code>uv.lock</code><span>The exact version of every dependency.</span></li>
+        <li><code>TODO.md</code><span>Work not done yet.</span></li>
+        <li><code>.python-version</code><span>Python 3.12.</span></li>
+        <li><code>Procfile</code><span>How Heroku starts the control room.</span></li>
+        <li><code>.gitignore</code><span>What git leaves out.</span></li>
+        <li><code>LICENSE</code><span>The licence.</span></li>
+        <li><code>.gitattributes</code><span>Line endings; input sets kept byte for byte.</span></li>
+        <li><code></code><span></span></li>
+        <li><code>.ignore</code><span>Folders that searches skip.</span></li>
+      </ul>
+    </section>
+    <section class="box">
+      <span class="k">Only on this machine</span>
+      <h3>Not in git</h3>
+      <ul class="l">
+        <li><code>.venv/</code><span>The Python environment <code>uv sync</code> makes.</span></li>
+        <li><code>runs/&lt;run_id&gt;/</code><span>Every run, and the comparisons.</span></li>
+        <li><code>notebooks/output/</code><span>What the notebooks export.</span></li>
+        <li><code>control_room/specifications/</code><span>Setups saved from the page.</span></li>
+        <li><code>inputs/bank/</code><span>Kept apart for real data.</span></li>
+        <li><b>caches</b><span>For pytest, ruff and the import rules.</span></li>
+      </ul>
+    </section>
+    <section class="box">
+      <span class="k">Adding something</span>
+      <h3>Where a new thing goes</h3>
+      <ul class="l">
+        <li><b>A step change</b><span>That step's folder in <code>src/stress/</code>; a table one step hands on, in <code>contracts/</code>.</span></li>
+        <li><b>A segment model</b><span>Its portfolio's module in <code>models/</code>, listed in <code>registry.py</code>.</span></li>
+        <li><b>A test</b><span><code>unit/</code>, <code>acceptance/</code> (one per case) or <code>controls/</code>.</span></li>
+        <li><b>Input data</b><span>A new set built by <code>foundation/</code>, never by hand.</span></li>
+        <li><b>A document</b><span>Its own folder under <code>docs/</code>.</span></li>
+        <li><b>A root folder</b><span>Only with the owner's permission.</span></li>
+      </ul>
+    </section>
+  </div>
+
+  <footer class="foot">
+    <div class="cmds">
+      <b>Start</b><code>uv sync</code><code>uv run stress run --inputs inputs/5a296ffe0e198705 --scenarios baseline,adverse --variant core</code><code>uv run python control_room/server.py</code><code>uv run jupyter lab</code>
+    </div>
+    <p class="src">From <code>docs/architecture.md</code>, <code>README.md</code>, the folders' READMEs and the files in git on <code>main</code>, 19 December 2026.<br>File counts are files in git.</p>
+  </footer>
+
+</main>
+</div>
+</body>
+</html>
