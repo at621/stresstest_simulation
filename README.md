@@ -16,6 +16,7 @@ Deterministic credit stress-test engine for EBA 2027 preparation. It projects st
 | **Design (leading)** | [docs/stress-engine-code-flow.html](docs/stress-engine-code-flow.html) |
 | **Requirements** | [docs/spec/EBA_2027_Credit_Portfolio_Stress_Test_Requirements.md](docs/spec/EBA_2027_Credit_Portfolio_Stress_Test_Requirements.md) |
 | **Repository rules and open items** | [docs/architecture.md](docs/architecture.md) |
+| **What each folder holds** | [docs/repo-structure/repo-structure.html](docs/repo-structure/repo-structure.html), one A3 landscape page for screen or print |
 | **Assumptions and conflicts** | [docs/assumptions.md](docs/assumptions.md) |
 | **How staging works** | [docs/staging/stress-engine-staging.html](docs/staging/stress-engine-staging.html) |
 | **How PD curves are built** | [docs/pd-curves/pd-curve-flow.html](docs/pd-curves/pd-curve-flow.html) |
@@ -105,7 +106,7 @@ stress run --inputs inputs/<hash> --scenarios baseline,adverse --variant core
 
 ## Repository layout
 
-This is the layout from the [code flow](docs/stress-engine-code-flow.html#layout), which is leading.
+This is the layout from the [code flow](docs/stress-engine-code-flow.html#layout), which is leading. [docs/repo-structure/repo-structure.html](docs/repo-structure/repo-structure.html) shows what is inside each folder on one page.
 
 ```
 stress-engine/
