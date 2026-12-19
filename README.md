@@ -14,6 +14,7 @@ Deterministic credit stress-test engine for EBA 2027 preparation. It projects st
 | | |
 |---|---|
 | **Design (leading)** | [docs/stress-engine-code-flow.html](docs/stress-engine-code-flow.html) |
+| **How the code is organised** | [docs/code-map/code-map.html](docs/code-map/code-map.html), one A3 landscape page for screen or print |
 | **Requirements** | [docs/spec/EBA_2027_Credit_Portfolio_Stress_Test_Requirements.md](docs/spec/EBA_2027_Credit_Portfolio_Stress_Test_Requirements.md) |
 | **Repository rules and open items** | [docs/architecture.md](docs/architecture.md) |
 | **Assumptions and conflicts** | [docs/assumptions.md](docs/assumptions.md) |

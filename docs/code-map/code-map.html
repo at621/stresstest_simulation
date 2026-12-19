@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Stress engine: how the code is organised (A3 landscape)</title>
+<meta name="claude:search" content="A one-page A3 landscape map of the stress engine repository. It reads left to right from the one-off steps that build the starting files, through the locked input files and the eleven engine steps, to the sealed run folder, with a band below for tests, the control room, notebooks, documents and guardrails. It works like an annotated architecture poster or code map, for screen or print.">
+<style>
+  @page { size: A3 landscape; margin: 0; }
+  :root {
+    --ink: #17202b; --ink2: #4d5868; --line: #d3d9e1; --band: #f5f7f9;
+    --once: #9a5900; --once-s: #fbf2e3; --once-l: #e3b673;
+    --run: #2652c4; --run-s: #edf2fc; --run-l: #a8bbea; --run-d: #1d3f99;
+    --cf: #07788a; --cf-s: #e1f4f6;
+    --sh: #7a4590; --sh-s: #f5ecf8; --sh-l: #cfaede;
+    --file: #4b5665; --file-s: #eceff3; --file-l: #aab3bf;
+    --ok: #276f50; --ok-s: #e5f4ec;
+    --grd: #b3302d; --grd-s: #fcebea;
+    --mono: Consolas, "Cascadia Mono", "IBM Plex Mono", monospace;
+  }
+  * { box-sizing: border-box; min-width: 0; }
+  html, body { margin: 0; background: #e9ecf0; color: var(--ink);
+    font-family: "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .wrap { overflow: auto; padding: 24px; }
+  .sheet { width: 1587px; height: 1122px; margin: 0 auto; background: #fff; overflow: hidden;
+    box-shadow: 0 2px 12px rgba(0,0,0,.12); padding: 20px 32px 16px;
+    display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; gap: 10px; }
+  @media print {
+    html, body { background: #fff; }
+    .wrap { padding: 0; overflow: visible; }
+    .sheet { width: 420mm; height: 297mm; box-shadow: none; margin: 0; }
+  }
+  code, .m { font-family: var(--mono); font-size: .94em; }
+  p, ul { margin: 0; }
+  ul { list-style: none; padding: 0; }
+
+  /* header */
+  .head { display: grid; grid-template-columns: minmax(0, 1fr) 560px; gap: 32px; align-items: end; }
+  .head h1 { margin: 0; font-size: 30px; line-height: 34px; letter-spacing: -.3px; }
+  .head p { margin-top: 6px; font-size: 13px; line-height: 18px; color: var(--ink2); max-width: 900px; }
+  .legend { display: grid; grid-template-columns: repeat(4, auto); gap: 6px 14px; font-size: 10.5px; color: var(--ink2); justify-content: end; }
+  .legend li { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .sw { flex: none; width: 22px; height: 13px; border: 1.5px solid; border-radius: 3px; }
+  .sw.once { background: var(--once-s); border-color: var(--once); }
+  .sw.run { background: var(--run-s); border-color: var(--run); }
+  .sw.cf { background: var(--cf-s); border-color: var(--cf); }
+  .sw.sh { background: var(--sh-s); border-color: var(--sh); }
+  .sw.file { background: var(--file-s); border-color: var(--file); }
+  .sw.ok { background: var(--ok-s); border-color: var(--ok); }
+  .sw.grd { background: var(--grd-s); border-color: var(--grd); }
+  .sw.tool { background: #fff; border-color: var(--ink2); }
+
+  /* main flow: panels and arrows */
+  .flow { display: grid; grid-template-columns: 214px 30px 208px 30px minmax(0, 1fr) 30px 222px;
+    grid-template-rows: auto auto minmax(0, 1fr); column-gap: 0; row-gap: 8px; }
+  .bg { border: 1.5px solid; border-radius: 9px; grid-row: 1 / 4; }
+  .bg.once { grid-column: 1; background: var(--once-s); border-color: var(--once-l); }
+  .bg.file { grid-column: 3; background: var(--file-s); border-color: var(--file-l); }
+  .ph { padding: 10px 12px 0; position: relative; }
+  .ph .k { display: block; font-size: 10px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; }
+  .ph h2 { margin: 1px 0 0; font-size: 16px; line-height: 20px; }
+  .ph h2 code { font-size: 15px; }
+  .ph p { margin-top: 3px; font-size: 10px; line-height: 13.5px; color: var(--ink2); }
+  .k.once { color: var(--once); } .k.file { color: var(--file); } .k.run { color: var(--run); }
+
+  .card { position: relative; margin: 0 10px; background: #fff; border: 1px solid var(--line); border-radius: 7px;
+    padding: 7px 9px 8px; font-size: 10px; line-height: 13.4px; color: var(--ink2); }
+  .card b.t { display: block; color: var(--ink); font-size: 11.5px; line-height: 15px; }
+  .card b.t code { font-size: 11px; }
+  .id { display: inline-block; font: 700 10.5px/15px var(--mono); padding: 0 5px; border-radius: 4px; margin-right: 4px; vertical-align: 1px; }
+  .id.once { color: var(--once); background: var(--once-s); border: 1px solid var(--once-l); }
+  .id.run { color: var(--run); background: var(--run-s); border: 1px solid var(--run-l); }
+  .id.cf { color: var(--cf); background: var(--cf-s); border: 1px solid var(--cf); }
+  .card code { color: var(--ink); }
+  .files { margin-top: 3px; font: 9.6px/13px var(--mono); color: var(--ink); }
+  .files span { color: var(--ink2); font-family: "Segoe UI", system-ui, sans-serif; font-size: 9.6px; }
+  .cmd { margin-top: 4px; font: 9.4px/12.5px var(--mono); color: var(--ink); background: var(--band); border-radius: 4px; padding: 2px 5px; }
+  .stack { display: grid; gap: 7px; align-content: start; }
+
+  .ar { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
+  .ar .ln { width: 30px; height: 0; border-top: 2px solid var(--ink2); position: relative; }
+  .ar .ln::after { content: ""; position: absolute; right: -1px; top: -6px; border: 5px solid transparent; border-left: 8px solid var(--ink2); }
+  .ar span { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 10px; font-weight: 600; color: var(--ink2); white-space: nowrap; }
+
+  /* the engine */
+  .eng { grid-column: 5; grid-row: 1 / 4; background: var(--run-s); border: 1.5px solid var(--run-l); border-radius: 9px;
+    display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 8px; padding-bottom: 10px; }
+  .eng .top { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 10px; align-items: center; padding: 10px 10px 0 12px; }
+  .eng .top .ph { padding: 0; }
+  .cli { background: var(--run-d); color: #dbe4ff; border-radius: 7px; padding: 6px 10px;
+    display: grid; grid-template-columns: 54px minmax(0, 1fr) 176px; gap: 12px; align-items: center; font-size: 10px; line-height: 13.4px; }
+  .cli b { font: 700 14px var(--mono); color: #fff; }
+  .cli code { color: #fff; }
+  .cli .c { font: 10px/14px var(--mono); color: #fff; }
+  .cli .c span { display: block; font: 9.4px/13px "Segoe UI", system-ui, sans-serif; color: #c9d5f5; margin-top: 2px; }
+  .steps { margin: 0 10px; background: #fff; border: 1px solid var(--line); border-radius: 7px; overflow: hidden;
+    display: grid; grid-template-columns: 22px 36px 174px minmax(0, 1fr) 124px; align-content: start; }
+  .steps .g { grid-row: span 3; display: flex; align-items: center; justify-content: center; border-top: 1px solid var(--line);
+    background: var(--run-s); padding: 0; }
+  .steps .g span { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 9.5px; font-weight: 700; letter-spacing: .3px; color: var(--run); white-space: nowrap; }
+  .steps .g.yr { background: var(--run); }
+  .steps .g.yr span { color: #fff; }
+  .steps .g.two { grid-row: span 2; }
+  .steps > div { padding: 3px 7px; border-top: 1px solid var(--line); font-size: 10px; line-height: 13.2px; color: var(--ink2); }
+  .steps .hd { border-top: 0; background: var(--band); font-size: 9px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--ink2); padding: 4px 8px; }
+  .steps .s { font: 700 12px/16px var(--mono); color: var(--run); }
+  .steps .s.cf { color: var(--cf); }
+  .steps .row-cf { background: var(--cf-s); }
+  .steps .pk { font: 700 10.5px/13.2px var(--mono); color: var(--ink); }
+  .steps .pk span { display: block; font-weight: 400; font-size: 9.4px; color: var(--ink2); }
+  .steps .d b { color: var(--ink); }
+  .steps .o { font: 9.6px/13.2px var(--mono); color: var(--ink); }
+  .steps .opt { grid-column: 1 / -1; background: var(--band); font-size: 9.6px; }
+  .steps .opt b { color: var(--ink); }
+
+  .layers { margin: 0 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .lay { background: var(--sh-s); border: 1.5px solid var(--sh-l); border-radius: 7px; padding: 6px 9px 7px; font-size: 10px; line-height: 13.2px; color: var(--ink2); }
+  .lay b.t { display: block; color: var(--sh); font-size: 11.5px; line-height: 15px; }
+  .lay b.t code { font-size: 11.5px; }
+  .lay ul { margin-top: 3px; display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 1px 8px; }
+  .lay li { display: contents; }
+  .lay li code { color: var(--ink); font-size: 9.6px; }
+  .lay li span { font-size: 9.6px; }
+
+  /* runs */
+  .runs { grid-column: 7; grid-row: 1 / 4; background: var(--file-s); border: 1.5px solid var(--file-l); border-radius: 9px; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 7px; padding-bottom: 10px; }
+  .tree { margin: 0 10px; background: #fff; border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; display: grid; gap: 1px; align-content: start; }
+  .tree li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: baseline; font-size: 9.6px; line-height: 13px; color: var(--ink2); }
+  .tree li code { color: var(--ink); font-size: 9.8px; }
+  .tree li.in1 { padding-left: 12px; } .tree li.in2 { padding-left: 24px; }
+  .tree li.dir > code { font-weight: 700; }
+  .tree .n { grid-column: 1 / -1; padding-left: inherit; margin: -1px 0 2px; font-size: 9.2px; line-height: 12px; }
+  .tag { font: 700 9px/13px var(--mono); color: var(--run); background: var(--run-s); border-radius: 3px; padding: 0 4px; white-space: nowrap; }
+  .tag.cf { color: var(--cf); background: var(--cf-s); }
+  .note { margin: 0 10px; font-size: 9.8px; line-height: 13px; color: var(--ink2); }
+  .note b { color: var(--ink); }
+
+  /* around the engine */
+  .around { display: grid; grid-template-columns: 300px repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .box { border: 1.5px solid var(--line); border-radius: 9px; padding: 8px 10px 9px; font-size: 10px; line-height: 13.3px; color: var(--ink2); background: #fff; }
+  .box .k { display: block; font-size: 10px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; }
+  .box h3 { margin: 1px 0 3px; font-size: 13.5px; line-height: 17px; color: var(--ink); }
+  .box h3 code { font-size: 13px; }
+  .box > p { margin-bottom: 4px; }
+  .box ul.l { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 1.5px 8px; }
+  .box ul.l li { display: contents; }
+  .box ul.l li.w { display: block; grid-column: 1 / -1; font-size: 9.7px; }
+  .box ul.l li.gh { display: block; grid-column: 1 / -1; font-size: 9.5px; font-weight: 700; color: var(--ink); margin-top: 3px; }
+  .box ul.l li.gh:first-child { margin-top: 0; }
+  .box ul.l code { color: var(--ink); font-size: 9.6px; white-space: nowrap; }
+  .box ul.l span { font-size: 9.7px; }
+  .box .cmd { margin-top: 5px; }
+  .box.ok { border-color: #9fceb6; } .box.ok .k { color: var(--ok); }
+  .box.tool .k { color: var(--ink2); }
+  .box.doc { border-color: var(--file-l); } .box.doc .k { color: var(--file); }
+  .box.grd { border-color: #e3a19f; } .box.grd .k { color: var(--grd); }
+  .box.sh { border-color: var(--sh-l); } .box.sh .k { color: var(--sh); }
+  .sub { margin: 5px 0 2px; font-size: 9.5px; font-weight: 700; color: var(--ink); }
+  .steps5 { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
+  .steps5 span { font-size: 9.2px; line-height: 13px; padding: 0 5px; border: 1px solid var(--line); border-radius: 99px; color: var(--ink); background: var(--band); }
+
+  /* import layers diagram */
+  .imp { display: grid; grid-template-columns: minmax(0, 1fr) 86px; gap: 10px; margin-top: 2px; }
+  .lyr { display: grid; gap: 0; justify-items: stretch; }
+  .lyr div { border: 1.2px solid; border-radius: 5px; padding: 2px 6px; font: 9.4px/12.5px var(--mono); color: var(--ink); text-align: center; }
+  .lyr .a { border-color: var(--run-d); background: var(--run-d); color: #fff; font-weight: 700; }
+  .lyr .b { border-color: var(--run-l); background: var(--run-s); }
+  .lyr .c { border-color: var(--sh-l); background: var(--sh-s); }
+  .lyr i { display: block; height: 8px; width: 0; margin: 0 auto; border-left: 1.5px solid var(--ink2); position: relative; }
+  .lyr i::after { content: ""; position: absolute; left: -4.5px; bottom: -2px; border: 3.5px solid transparent; border-top: 5px solid var(--ink2); }
+  .wall { display: grid; align-content: center; justify-items: center; gap: 2px; text-align: center; font-size: 9.2px; line-height: 12px; }
+  .wall div { width: 100%; border: 1.2px solid; border-radius: 5px; padding: 2px 4px; font: 9.4px/12.5px var(--mono); color: var(--ink); }
+  .wall .f { border-color: var(--once-l); background: var(--once-s); }
+  .wall .e { border-color: var(--run-l); background: var(--run-s); }
+  .wall b { color: var(--grd); font-size: 13px; line-height: 14px; }
+  .rules { margin-top: 6px; display: grid; gap: 1px; }
+  .rules li { font-size: 9.6px; line-height: 12.8px; padding-left: 9px; position: relative; }
+  .rules li::before { content: ""; position: absolute; left: 1px; top: 5px; width: 4px; height: 4px; border-radius: 50%; background: var(--ink2); }
+
+  /* footer */
+  .foot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: center; border-top: 1px solid var(--line); padding-top: 8px; }
+  .foot .cmds { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+  .foot .cmds code { font-size: 9.6px; line-height: 15px; background: var(--band); border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; color: var(--ink); white-space: nowrap; }
+  .foot .cmds b { font-size: 9.6px; line-height: 17px; color: var(--ink2); font-weight: 700; margin-right: 2px; }
+  .foot .src { font-size: 9.4px; line-height: 12.5px; color: var(--ink2); text-align: right; max-width: 380px; justify-self: end; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="sheet">
+
+  <header class="head">
+    <div>
+      <h1>Stress engine: how the code is organised</h1>
+      <p>Two parts that share no code. The one-off steps in <code>foundation/</code> build the starting files once. The engine in <code>src/stress/</code> reads one input set,
+        takes it through eleven steps and writes one sealed run folder. Read the top band left to right; the band below holds what surrounds the engine.</p>
+    </div>
+    <ul class="legend">
+      <li><span class="sw once"></span>one-off steps</li>
+      <li><span class="sw run"></span>the engine, every run</li>
+      <li><span class="sw cf"></span>cash flows, R5 only</li>
+      <li><span class="sw sh"></span>shared by all steps</li>
+      <li><span class="sw file"></span>files only code writes</li>
+      <li><span class="sw ok"></span>tests and checks</li>
+      <li><span class="sw tool"></span>tools for people</li>
+      <li><span class="sw grd"></span>guardrails</li>
+    </ul>
+  </header>
+
+  <main class="flow">
+    <!-- Part 1: foundation -->
+    <div class="bg once"></div>
+    <div class="ph" style="grid-column:1;grid-row:1">
+      <span class="k once">Part 1 · one-off steps</span>
+      <h2><code>foundation/</code></h2>
+      <p>Run by hand, and only when the requirements or the targets change. Imports nothing from the engine; its only products are files.</p>
+    </div>
+    <div class="stack" style="grid-column:1;grid-row:2">
+      <div class="card">
+        <b class="t"><span class="id once">O1</span>Transcribe the spec</b>
+        <code>transcribe/</code> reads the requirements markdown and writes it as data: the §5 portfolio targets, §6.2 scenario paths, §8.7 calibration targets and one oracle per acceptance case.
+        <div class="files">markdown.py · targets.py<br>scenarios.py · oracles.py</div>
+        <div class="cmd">python -m foundation.transcribe [--check]</div>
+      </div>
+    </div>
+    <div class="stack" style="grid-column:1;grid-row:3">
+      <div class="card">
+        <b class="t"><span class="id once">O2</span>TTC PD matrices</b>
+        <code>matrices/</code>: one transition matrix per segment on a shared master scale, calibrated to the §8.7 PDs.
+      </div>
+      <div class="card">
+        <b class="t"><span class="id once">O3</span>Synthetic portfolio</b>
+        <code>synth/generate.py</code>, <code>config.py</code>: a seeded generator, 10,000 facilities and €11bn, hitting every §5 target exactly.
+      </div>
+      <div class="card">
+        <b class="t"><span class="id once">O4</span>Opening allowances</b>
+        <code>synth/allowances.py</code>: end-2026 allowances by the generator's own formula, frozen.
+      </div>
+      <div class="card">
+        <b class="t">Freeze and hash the set</b>
+        <code>synth/inputset.py</code> writes <code>inputs/&lt;hash&gt;/</code> with its manifest; <code>approve</code> records the owner's sign-off; <code>package</code> freezes supplied files.
+        <div class="files">parameter_set.yaml <span>proposed settings</span><br>scenarios.yaml <span>labels, extra scenarios</span></div>
+        <div class="cmd">python -m foundation.synth [build | approve | package]</div>
+      </div>
+    </div>
+
+    <div class="ar" style="grid-column:2;grid-row:2"><div class="ln"></div><span>O1 writes</span></div>
+    <div class="ar" style="grid-column:2;grid-row:3"><div class="ln"></div><span>O2–O4 write a new folder</span></div>
+
+    <!-- Locked files -->
+    <div class="bg file"></div>
+    <div class="ph" style="grid-column:3;grid-row:1">
+      <span class="k file">Locked · written only by code</span>
+      <h2>The starting files</h2>
+      <p>No hand edits. To change them, change the code and run its step again.</p>
+    </div>
+    <div class="stack" style="grid-column:3;grid-row:2">
+      <div class="card">
+        <b class="t"><code>docs/spec/</code></b>
+        The requirements and what O1 made of them. The engine never reads it: O2–O4 and the acceptance tests do.
+        <div class="files">EBA_2027_…_Requirements.md<br>targets.yaml · scenarios.yaml<br>calibration_targets.yaml<br>oracles/AT-01 … AT-52.yaml <span>36 cases</span></div>
+      </div>
+    </div>
+    <div class="stack" style="grid-column:3;grid-row:3">
+      <div class="card">
+        <b class="t"><code>inputs/&lt;hash&gt;/</code></b>
+        One input set: the whole starting point of a run. The folder is named by the set's hash, so a new starting point is a new folder.
+        <div class="files">facilities.parquet<br>obligors.parquet<br>commitments.parquet<br>opening_provisions.parquet<br>scenarios.yaml<br>parameter_set.yaml<br>matrices/&lt;segment&gt;.parquet <span>×7</span><br>manifest.json · approval.json</div>
+        <div class="cmd">in use: 5a296ffe0e198705</div>
+      </div>
+    </div>
+
+    <div class="ar" style="grid-column:4;grid-row:3"><div class="ln"></div><span>R2 reads it, every hash checked</span></div>
+
+    <!-- Part 2: the engine -->
+    <section class="eng">
+      <div class="top">
+        <div class="ph">
+          <span class="k run">Part 2 · the engine</span>
+          <h2><code>src/stress/</code></h2>
+        </div>
+        <div class="cli">
+          <b>cli.py</b>
+          <div>The only module that wires the steps, R1 to R11 in order, for every scenario. Steps never import each other: each hands on a table defined in <code>contracts/</code>; most keep their arithmetic in <code>kernels.py</code>.</div>
+          <div class="c">stress run · report<br>stress rerun · compare<span>exit 0 sealed · 1 fault · 2 blocked · 3 rerun differs</span></div>
+        </div>
+      </div>
+      <div class="steps">
+        <div class="hd"></div><div class="hd">Step</div><div class="hd">Code</div><div class="hd">What it does</div><div class="hd">Hands on</div>
+
+        <div class="g"><span>Data ingestion</span></div>
+        <div class="s">R1</div><div class="pk">lineage/</div>
+        <div class="d"><b>Open the run.</b> Run ID, input set fixed by its hash, git SHA, rule and parameter-set versions, status label SYNTHETIC.</div>
+        <div class="o">RunContext</div>
+
+        <div class="s">R2</div><div class="pk">ingest/<span>shape.py · specification.py</span></div>
+        <div class="d"><b>Load inputs.</b> Check every file's hash, parse typed tables with a status on every value, keep the raw files, check YAML shape and control totals.</div>
+        <div class="o">LoadedInputs<br>copy in data/</div>
+
+        <div class="s">R3</div><div class="pk">validate/<span>sicr.py</span></div>
+        <div class="d"><b>Validate and route.</b> Schema, references, EUR and amortised-cost scope, matrix checks, stage explained by grade or trigger. One route per record.</div>
+        <div class="o">RoutedPortfolio<br>rejections</div>
+
+        <div class="g"><span>Calculation</span></div>
+        <div class="s">R4</div><div class="pk">scenario/<span>kernels.py → models/</span></div>
+        <div class="d"><b>Scenarios and Z.</b> Property indices; each segment's PD, LGD and prepayment model gives one Z per country, year and scenario, extended past 2029.</div>
+        <div class="o">Drivers (Z)<br>indices</div>
+
+        <div class="s cf row-cf">R5</div><div class="pk row-cf">cashflows/<span>kernels.py</span></div>
+        <div class="d row-cf"><b>Cash flows.</b> The contractual schedule from balance, rate, maturity and repayment profile, giving B[k] and DF[k]. The only step that makes cash flows; the same in every scenario.</div>
+        <div class="o row-cf">cf_schedule</div>
+
+        <div class="s">R6</div><div class="pk">params/<span>matrix · pd · lgd · prepay<br>ead · terminal · store</span></div>
+        <div class="d"><b>Parameters.</b> TTC → PiT matrix by Z, PD curves, LGD, prepayment and EAD per default bucket, each kept as a ParameterRecord. Baseline is built before adverse.</div>
+        <div class="o">Parameters: PiT<br>matrices, PD curves</div>
+
+        <div class="g yr"><span>each year 2027–29</span></div>
+        <div class="s">R7</div><div class="pk">projection/<span>kernels.py · dynamic.py</span></div>
+        <div class="d"><b>Project the year.</b> Grade slices × M(y); stage from the grade or a trigger; defaults become new S3 cohorts; the balance sheet stays static unless volumes are set.</div>
+        <div class="o">YearProjection:<br>slices, flows</div>
+
+        <div class="s">R8</div><div class="pk">ecl/<span>kernels.py</span></div>
+        <div class="d"><b>Year-end provisions.</b> S1 12-month, S2 lifetime, S3 floored per exposure; the drawn part on-balance, the undrawn part off-balance.</div>
+        <div class="o">YearProvisions:<br>provisions, ECL</div>
+
+        <div class="s">R9</div><div class="pk">accounting/<span>kernels.py</span></div>
+        <div class="d"><b>Stock to flow.</b> Charge = closing − opening allowance, on- and off-balance separately.</div>
+        <div class="o">charges</div>
+
+        <div class="g two"><span>Output</span></div>
+        <div class="s">R10</div><div class="pk">report/<span>excel · comparison · template<br>capital/ floor functions</span></div>
+        <div class="d"><b>Aggregate and report.</b> Money summed from facility results; ratios keep numerator and denominator. The only step that rounds.</div>
+        <div class="o">reports/</div>
+
+        <div class="s">R11</div><div class="pk">lineage/</div>
+        <div class="d"><b>Seal the run.</b> manifest.json with the hash of every input and output; files made read-only. A rerun must give the same hashes.</div>
+        <div class="o">manifest.json</div>
+
+        <div class="opt"><b>Optional preparation analyses</b>, from an <code>--analysis</code> file, written after the last year and before R10: <code>params/assessment.py</code> benchmarks, recovery LGD, challenge ·
+          <code>ecl/climate.py</code> climate · <code>capital/assessment.py</code>, <code>npe.py</code> capital bridge, NPE backstop · <code>report/assessment.py</code> mappings, readiness.</div>
+      </div>
+      <div class="layers">
+        <div class="lay">
+          <b class="t"><code>models/</code> · each segment's three models</b>
+          Per segment, a PD, LGD and prepayment model: a documented function holding its coefficients, named in the parameter set as <code>p01.pd</code>. Used by R2, R4, R10.
+          <ul>
+            <li><code>registry.py</code><span>the closed list of models a segment may name</span></li>
+            <li><code>forms.py</code><span>z_score, linear, polynomial, supplied</span></li>
+            <li><code>p01 … p06.py</code><span>mortgages, consumer, SME, real estate, corporate, sovereigns and banks</span></li>
+          </ul>
+        </div>
+        <div class="lay">
+          <b class="t"><code>contracts/</code> · what the steps share</b>
+          <ul>
+            <li><code>inputs.py</code><span>schema of the input set's datasets</span></li>
+            <li><code>tables.py</code><span>tables handed between steps, keyed</span></li>
+            <li><code>run.py</code><span>the run's settings and its folder</span></li>
+            <li><code>errors.py</code><span>blocks and rejection reason codes</span></li>
+            <li><code>status.py</code><span>supplied · zero · not_applicable · estimated · missing</span></li>
+            <li><code>specification.py</code><span>the run specification, version 1</span></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <div class="ar" style="grid-column:6;grid-row:1 / 4"><div class="ln"></div><span>writes, then R11 seals</span></div>
+
+    <!-- runs -->
+    <section class="runs">
+      <div class="ph">
+        <span class="k file">Locked · one folder per run</span>
+        <h2><code>runs/&lt;run_id&gt;/</code></h2>
+        <p>Write-once: a rerun is a new folder. The ID is time, variant and a hash, e.g. <code>20261017T1830Z-core-3f2a9c1b</code>.</p>
+      </div>
+      <ul class="tree">
+        <li><code>manifest.json</code><span class="tag">R1 · R11</span></li>
+        <li><span class="n">hashes, versions, status SYNTHETIC or BLOCKED</span></li>
+        <li><code>config.yaml</code><span>as invoked</span></li>
+        <li><code>run.log</code><span>each step, timed</span></li>
+        <li class="dir"><code>data/</code><span class="tag">R2</span></li>
+        <li><span class="n">copy of the input set used</span></li>
+        <li class="dir"><code>results/</code><span>parquet</span></li>
+        <li class="in1"><code>rejections</code><span class="tag">R3</span></li>
+        <li class="in1"><code>drivers · indices</code><span class="tag">R4</span></li>
+        <li class="in1"><code>driver_contributions</code><span class="tag">R4</span></li>
+        <li class="in1"><code>cf_schedule</code><span class="tag cf">R5</span></li>
+        <li class="in1"><code>pit_matrices · pd_curves</code><span class="tag">R6</span></li>
+        <li class="in1"><code>parameters · lgd_of_year</code><span class="tag">R6</span></li>
+        <li class="in1"><code>slices · stage_flows</code><span class="tag">R7</span></li>
+        <li class="in1"><code>grade_flows</code><span class="tag">R7</span></li>
+        <li class="in1"><code>provisions · ecl_buckets</code><span class="tag">R8</span></li>
+        <li class="in1"><code>charges</code><span class="tag">R9</span></li>
+        <li class="in1"><code>analysis_*</code><span>analyses</span></li>
+        <li class="in1 dir"><code>reports/</code><span class="tag">R10</span></li>
+        <li class="in2"><code>summary.md</code><span>stress report</span></li>
+        <li class="in2"><code>stress_report.xlsx</code><span>workbook</span></li>
+        <li class="in2"><code>*.csv</code><span>29 reports</span></li>
+        <li class="dir"><code>runs/comparisons/</code><span>compare</span></li>
+        <li><span class="n">&lt;a&gt;__&lt;b&gt;/: the difference report of two sealed runs, kept beside them</span></li>
+      </ul>
+      <p class="note"><b>Read back by</b> <code>stress report</code>, <code>rerun</code> and <code>compare</code>, the notebooks, and step 5 of the control room. Each checks the sealed hashes first.</p>
+    </section>
+  </main>
+
+  <div class="around">
+    <div class="box sh">
+      <span class="k">Rules the code keeps</span>
+      <h3>Import layers</h3>
+      <div class="imp">
+        <div class="lyr">
+          <div class="a">cli.py</div><i></i>
+          <div class="b">the 11 step packages</div><i></i>
+          <div class="c">models/</div><i></i>
+          <div class="c">contracts/</div>
+        </div>
+        <div class="wall">
+          <div class="f">foundation</div>
+          <b>✕</b>
+          <div class="e">stress</div>
+          <span>never import<br>each other</span>
+        </div>
+      </div>
+      <p style="margin-top:5px">A layer imports only from those below it, as <code>lint-imports</code> checks. The engine and its tests hold the rest:</p>
+      <ul class="rules">
+        <li>Every input enters through R2; R5 alone makes cash flows.</li>
+        <li>Missing is never zero: a missing value blocks what needs it.</li>
+        <li>float64, unrounded until R10. No number typed by hand.</li>
+        <li>Baseline and adverse are never blended.</li>
+      </ul>
+    </div>
+
+    <div class="box ok">
+      <span class="k">Proves the engine</span>
+      <h3><code>tests/</code></h3>
+      <p>Every test carries an <code>at</code>, <code>req</code> or <code>control</code> marker; expected values come from <code>docs/spec/</code>.</p>
+      <ul class="l">
+        <li><code>unit/</code><span>31 files, one per module</span></li>
+        <li><code>acceptance/</code><span>one test per AT, 36</span></li>
+        <li><code>controls/</code><span>§12.2 blocks and rejections, repository rules, the guard hook</span></li>
+        <li><code>builders.py</code><span>test input sets from O2–O4, defects planted</span></li>
+        <li><code>conftest.py</code><span>markers, oracles, tolerances</span></li>
+        <li><code>traceability.py</code><span>writes the traceability matrix</span></li>
+        <li><code>ci_gate.py</code><span>the one gate CI runs</span></li>
+        <li><code>githooks/</code><span>the pre-commit gate</span></li>
+      </ul>
+      <div class="cmd">uv run pytest -n auto</div>
+    </div>
+
+    <div class="box tool">
+      <span class="k">Tools for people</span>
+      <h3><code>control_room/</code> and <code>notebooks/</code></h3>
+      <p>A page that takes a run through five steps. It sits outside <code>src/</code>, so it never changes the engine's code identity.</p>
+      <div class="steps5"><span>1 Files and settings</span><span>2 Data quality</span><span>3 Review the files</span><span>4 Run</span><span>5 Outcomes</span></div>
+      <ul class="l" style="margin-top:4px">
+        <li><code>server.py</code><span>serves the page, starts runs</span></li>
+        <li><code>preflight.py</code><span>R1–R4 in a temporary folder</span></li>
+        <li><code>quality.py</code><span>step 2, from that same check</span></li>
+        <li><code>guide.py</code><span>what step 1 expects</span></li>
+      </ul>
+      <p class="sub">notebooks/ · 01 full run · 02 annual PD · 03 inputs · 04 loan terms</p>
+      <span>They start runs through <code>stress.cli</code> (<code>nbtools.py</code>) and never write to a run folder.</span>
+    </div>
+
+    <div class="box doc">
+      <span class="k">Explains and decides</span>
+      <h3><code>docs/</code></h3>
+      <ul class="l">
+        <li class="w"><code>stress-engine-code-flow.html</code> the design: it leads</li>
+        <li><code>spec/</code><span>requirements, oracles; locked</span></li>
+        <li><code>architecture.md</code><span>repository rules, open items</span></li>
+        <li><code>assumptions.md</code><span>assumptions, conflicts</span></li>
+        <li><code>runbook.md</code><span>run, rerun, rebuild inputs</span></li>
+        <li><code>traceability/</code><span>generated by tests</span></li>
+        <li><code>eba-2027-review/</code><span>input and run specification</span></li>
+        <li><code>examples/</code><span>example specification YAML</span></li>
+        <li><code>staging/ …</code><span>explainer pages</span></li>
+        <li><code>factory/</code><span>the software factory</span></li>
+        <li><code>code-map/</code><span>this page</span></li>
+      </ul>
+    </div>
+
+    <div class="box grd">
+      <span class="k">Guardrails and the factory</span>
+      <h3><code>.claude/</code>, <code>.github/</code> and the root</h3>
+      <ul class="l">
+        <li class="gh">.claude/ · Claude Code's limits and agents</li>
+        <li><code>hooks/guard_paths.py</code><span>guards locked folders</span></li>
+        <li><code>hooks/test_gate.py</code><span>tests, imports, lint before a stop</span></li>
+        <li><code>agents/</code><span>planner, builder, change-reviewer</span></li>
+        <li><code>skills/</code><span>/improve and /factory</span></li>
+        <li class="gh">.github/ · CI and the issue form</li>
+        <li><code>workflows/quality.yml</code><span>CI job <code>gate</code> on every PR</span></li>
+        <li class="gh">the root</li>
+        <li><code>pyproject.toml</code><span>packages, <code>stress</code> command, import rules</span></li>
+        <li><code>CLAUDE.md</code><span>root, <code>params/</code> and <code>ecl/</code></span></li>
+        <li><code>TODO.md</code><span>work to do</span></li>
+        <li><code>Procfile</code><span>hosts the control room</span></li>
+      </ul>
+    </div>
+  </div>
+
+  <footer class="foot">
+    <div class="cmds">
+      <b>Commands</b>
+      <code>uv run stress run --inputs inputs/&lt;hash&gt; --scenarios baseline,adverse --variant core</code>
+      <code>stress report | rerun | compare</code>
+      <code>python -m foundation.transcribe</code>
+      <code>python -m foundation.synth</code>
+      <code>uv run python control_room/server.py</code>
+    </div>
+    <p class="src">From the design, <code>docs/architecture.md</code> and the code on <code>main</code>, 19 December 2026. How each step calculates: <code>docs/stress-engine-code-flow.html</code>.</p>
+  </footer>
+
+</div>
+</div>
+</body>
+</html>
