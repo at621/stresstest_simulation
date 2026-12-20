@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Stress engine: the main blocks, and how modular the code is (A3 landscape)</title>
+<meta name="claude:search" content="A one-page A3 landscape overview of the stress engine repository at a high level: where settings live, the data ingestion block, the cash-flow generation block, the per-segment PD, LGD, prepayment and EAD models, the yearly projection and the reports, the Claude Code hooks and agents, and an assessment of whether the code is modular, with what is kept apart and which areas are mixed. It works like an architecture overview poster or a modularity review, for screen or print.">
+<style>
+  @page { size: A3 landscape; margin: 0; }
+  :root {
+    --ink: #17202b; --ink2: #4a5566; --line: #dde2e8; --band: #f5f7f9;
+    --eng: #2652c4; --eng-s: #edf2fc; --eng-l: #a8bbea; --eng-d: #1d3f99;
+    --cf: #07788a; --cf-s: #e1f4f6; --cf-l: #8fcbd4;
+    --mod: #6a3fa0; --mod-s: #f3eefb; --mod-l: #c6b2e3;
+    --cfg: #9a5900; --cfg-s: #fbf2e3; --cfg-l: #e3b673;
+    --cc: #b3302d; --cc-s: #fcebea; --cc-l: #e3a19f;
+    --ok: #276f50; --ok-s: #e5f4ec; --ok-l: #9fceb6;
+    --warn: #a35a00; --warn-s: #fff4e0; --warn-l: #ecc27a;
+    --mono: Consolas, "Cascadia Mono", "IBM Plex Mono", monospace;
+  }
+  * { box-sizing: border-box; min-width: 0; }
+  html, body { margin: 0; background: #e9ecf0; color: var(--ink);
+    font-family: "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .wrap { overflow: auto; padding: 24px; }
+  .sheet { width: 1587px; height: 1122px; margin: 0 auto; background: #fff; overflow: hidden;
+    box-shadow: 0 2px 12px rgba(0,0,0,.12); padding: 18px 28px 12px;
+    display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; gap: 12px; }
+  @media print {
+    html, body { background: #fff; }
+    .wrap { padding: 0; overflow: visible; }
+    .sheet { width: 420mm; height: 297mm; box-shadow: none; margin: 0; }
+  }
+  code { font-family: var(--mono); font-size: .92em; color: var(--ink); }
+  p, ul, h2, h3 { margin: 0; }
+  ul { list-style: none; padding: 0; }
+
+  /* header */
+  .head h1 { font-size: 31px; line-height: 36px; letter-spacing: -.3px; margin: 0; }
+  .head p { margin-top: 5px; font-size: 14px; line-height: 20px; color: var(--ink2); max-width: 1320px; }
+
+  /* shared block look */
+  .blk { border: 1.5px solid var(--c-l); border-radius: 10px; background: #fff; padding: 10px 13px 11px; }
+  .blk.tint { background: var(--c-s); }
+  .kk { display: flex; align-items: center; gap: 8px; font-size: 10.5px; line-height: 14px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: var(--c); }
+  .kk .tag { font: 700 10px/14px var(--mono); letter-spacing: 0; text-transform: none; color: var(--c); background: #fff; border: 1px solid var(--c-l); border-radius: 4px; padding: 0 5px; }
+  .blk h2 { font-size: 18px; line-height: 23px; margin-top: 1px; }
+  .blk h3 { font-size: 12.5px; line-height: 17px; margin: 8px 0 2px; color: var(--ink); }
+  .where { font: 11px/15px var(--mono); color: var(--ink2); margin-top: 1px; }
+  .txt { font-size: 12px; line-height: 16.5px; color: var(--ink2); }
+  .txt b { color: var(--ink); font-weight: 600; }
+  ul.pts { display: grid; gap: 5px; margin-top: 7px; }
+  ul.pts li { font-size: 12px; line-height: 16.5px; color: var(--ink2); padding-left: 13px; position: relative; }
+  ul.pts li::before { content: ""; position: absolute; left: 2px; top: 7px; width: 5px; height: 5px; border-radius: 50%; background: var(--c); }
+  ul.pts li b { color: var(--ink); font-weight: 600; }
+  .note { margin-top: 8px; padding: 5px 9px; border-radius: 6px; background: var(--c-s); font-size: 11.5px; line-height: 15.5px; color: var(--ink); }
+  .eng { --c: var(--eng); --c-s: var(--eng-s); --c-l: var(--eng-l); }
+  .cf { --c: var(--cf); --c-s: var(--cf-s); --c-l: var(--cf-l); }
+  .mod { --c: var(--mod); --c-s: var(--mod-s); --c-l: var(--mod-l); }
+  .cfg { --c: var(--cfg); --c-s: var(--cfg-s); --c-l: var(--cfg-l); }
+  .cc { --c: var(--cc); --c-s: var(--cc-s); --c-l: var(--cc-l); }
+
+  /* main area */
+  .main { display: grid; grid-template-columns: minmax(0, 1fr) 452px; gap: 14px; }
+  .left { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 12px; }
+
+  /* config strip */
+  .cfgs { padding-top: 8px; }
+  .cfgs .lead { display: flex; align-items: baseline; gap: 12px; }
+  .cfgs .lead h2 { font-size: 17px; }
+  .cfgs .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 6px; }
+  .tile { background: #fff; border: 1px solid var(--cfg-l); border-radius: 8px; padding: 7px 10px 8px; }
+  .tile b.t { display: block; font-size: 12.5px; line-height: 16px; color: var(--ink); }
+  .tile .where { margin: 2px 0 3px; font-size: 10.5px; line-height: 14px; color: var(--cfg); }
+  .tile p { font-size: 11.3px; line-height: 15px; color: var(--ink2); }
+
+  /* the engine */
+  .engine { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 9px; padding: 9px 12px 12px; }
+  .engine > .top { display: flex; align-items: baseline; gap: 12px; }
+  .engine > .top h2 { font-size: 18px; }
+  .engine > .top h2 code { font-size: 17px; }
+  .engine > .top .txt { font-size: 12px; }
+  .flow { display: grid; grid-template-columns: 228px 22px minmax(0, 1fr) 22px 232px; }
+  .flow .c1, .flow .c3, .flow .c5 { display: grid; gap: 10px; }
+  .flow .c3 { grid-template-rows: auto minmax(0, 1fr); }
+  .flow .c5 { grid-template-rows: minmax(0, 1fr) auto; }
+  .ar { display: flex; align-items: center; justify-content: center; }
+  .ar i { display: block; width: 18px; height: 0; border-top: 2px solid var(--ink2); position: relative; }
+  .ar i::after { content: ""; position: absolute; right: -2px; top: -6px; border: 5px solid transparent; border-left: 8px solid var(--ink2); }
+  .flow .blk h2 { font-size: 16.5px; line-height: 21px; }
+  .lines { margin-top: 6px; font-size: 10.5px; line-height: 14px; color: var(--ink2); }
+  .lines code { font-size: 10px; }
+
+  /* the segment models table */
+  table.m { width: 100%; border-collapse: collapse; margin-top: 7px; }
+  table.m th { font-size: 10px; line-height: 13px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--mod); text-align: left; padding: 0 6px 4px 0; vertical-align: bottom; }
+  table.m td { font-size: 11.3px; line-height: 15px; color: var(--ink2); padding: 5px 6px 5px 0; border-top: 1px solid var(--line); vertical-align: top; }
+  table.m td:first-child { font-weight: 700; color: var(--ink); font-size: 12.5px; width: 56px; }
+  table.m td:last-child { width: 108px; }
+  table.m td code { font-size: 10.4px; }
+  table.m td.none { color: #8a93a0; font-style: italic; }
+  .segs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+  .segs span { font-size: 10.5px; line-height: 15px; padding: 0 6px; border-radius: 99px; background: var(--mod-s); border: 1px solid var(--mod-l); color: var(--ink); }
+  .segs span b { font-family: var(--mono); font-size: 10px; color: var(--mod); margin-right: 3px; }
+
+  /* around the engine */
+  .around { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 11px; line-height: 14px; color: var(--ink2); }
+  .around b.k { font-size: 10px; letter-spacing: .5px; text-transform: uppercase; color: var(--ink2); margin-right: 2px; }
+  .around span { background: var(--band); border: 1px solid var(--line); border-radius: 5px; padding: 1px 7px; }
+  .around span code { font-weight: 700; font-size: 10.4px; }
+
+  /* Claude Code */
+  .claude { display: flex; flex-direction: column; gap: 0; }
+  .claude h3 { display: flex; align-items: baseline; gap: 8px; margin-top: 9px; padding-top: 7px; border-top: 1px solid var(--cc-l); }
+  .claude h3:first-of-type { margin-top: 8px; }
+  .claude h3 code { font-size: 11px; font-weight: 400; color: var(--cc); }
+  .hook { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 10px; margin-top: 6px; }
+  .hook .when { font-size: 10.5px; line-height: 14px; font-weight: 700; color: var(--cc); text-transform: uppercase; letter-spacing: .4px; }
+  .hook .when code { display: block; margin-top: 2px; font-size: 10.5px; text-transform: none; letter-spacing: 0; color: var(--ink); }
+  .hook p { font-size: 11.8px; line-height: 16px; color: var(--ink2); }
+  table.ag { width: 100%; border-collapse: collapse; margin-top: 5px; }
+  table.ag td { font-size: 11.5px; line-height: 15.5px; color: var(--ink2); padding: 5px 8px 5px 0; border-top: 1px solid var(--line); vertical-align: top; }
+  table.ag tr:first-child td { border-top: 0; }
+  table.ag td.n { font: 700 11.5px/15.5px var(--mono); color: var(--ink); white-space: nowrap; }
+  table.ag td.md { white-space: nowrap; }
+  table.ag td.md span { display: inline-block; font-size: 10.5px; line-height: 15px; padding: 0 6px; border-radius: 99px; border: 1px solid var(--cc-l); background: var(--cc-s); color: var(--ink); }
+  .claude .note { background: var(--cc-s); }
+
+  /* modularity band */
+  .modu { display: grid; grid-template-columns: 300px minmax(0, 1fr) minmax(0, 1.18fr); gap: 0; border: 1.5px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .modu > div { padding: 9px 15px 10px; }
+  .verdict { background: #1f2a3a; color: #dfe6f0; }
+  .verdict .kk { color: #9fb4d6; }
+  .verdict h2 { font-size: 25px; line-height: 30px; color: #fff; margin-top: 4px; }
+  .verdict p { font-size: 12px; line-height: 16.5px; margin-top: 7px; color: #c9d3e1; }
+  .verdict p b { color: #fff; }
+  .verdict ul { margin-top: 9px; display: grid; gap: 4px; }
+  .verdict li { display: grid; grid-template-columns: 50px minmax(0, 1fr); gap: 8px; align-items: baseline; font-size: 11.5px; line-height: 15px; color: #c9d3e1; }
+  .verdict li b { font-size: 19px; line-height: 20px; color: #fff; text-align: right; }
+  .apart { background: var(--ok-s); border-right: 1px solid var(--line); }
+  .mixed { background: var(--warn-s); }
+  .apart .kk { --c: var(--ok); }
+  .mixed .kk { --c: var(--warn); }
+  .apart h3, .mixed h3 { font-size: 16px; line-height: 20px; margin: 1px 0 6px; }
+  ol.f { margin: 0; padding: 0; list-style: none; display: grid; gap: 5px; counter-reset: f; }
+  ol.f li { position: relative; padding-left: 26px; font-size: 11.8px; line-height: 16px; color: var(--ink2); counter-increment: f; }
+  ol.f li::before { position: absolute; left: 0; top: 0; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 11px; font-weight: 700; color: #fff; }
+  .apart ol.f li::before { content: "\2713"; background: var(--ok); }
+  .mixed ol.f li::before { content: counter(f); background: var(--warn); }
+  ol.f li b { color: var(--ink); font-weight: 600; }
+  ol.f li code { font-size: 10.6px; }
+  ol.f li i { font-style: normal; color: var(--ok); font-weight: 600; }
+  .mixed ol.f { grid-template-columns: 1fr 1fr; column-gap: 18px; }
+
+  /* footer */
+  .foot { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 18px; border-top: 1px solid var(--line); padding-top: 6px; font-size: 10px; line-height: 13px; color: var(--ink2); }
+  .foot .src { text-align: right; }
+  .foot code { font-size: 9.6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<main class="sheet">
+
+  <header class="head">
+    <h1>Stress engine repository: the main blocks, and how modular it is</h1>
+    <p>The engine's main blocks, where settings live, and the hooks and agents that hold Claude Code to the rules. The band at the bottom answers, from the code itself, whether the code is modular.</p>
+  </header>
+
+  <div class="main">
+    <div class="left">
+
+      <!-- where settings live -->
+      <section class="blk cfg tint cfgs">
+        <div class="lead">
+          <div class="kk">Config</div>
+          <h2>Where settings live</h2>
+          <p class="txt">No single config folder: four places, each for one kind of setting.</p>
+        </div>
+        <div class="tiles">
+        <div class="tile">
+          <b class="t">Segments and scenarios</b>
+          <div class="where">inputs/&lt;hash&gt;/parameter_set.yaml · scenarios.yaml</div>
+          <p>Each segment's models, ρ, k, CPR, CCF and matrix; the scenario paths. Frozen and hashed; changed at source in <code>foundation/</code>.</p>
+        </div>
+        <div class="tile">
+          <b class="t">Model coefficients</b>
+          <div class="where">src/stress/models/p01.py … p06.py</div>
+          <p>Betas, means, standard deviations and sensitivities, inside each model function. Changing one is a code change.</p>
+        </div>
+        <div class="tile">
+          <b class="t">One run</b>
+          <div class="where">run options · --specification x.yaml</div>
+          <p>Scenarios, variant, mode. A specification can also switch a segment's model, override ρ, k, CPR or CCF, and add scenarios.</p>
+        </div>
+        <div class="tile">
+          <b class="t">Tools and data build</b>
+          <div class="where">pyproject.toml · foundation/synth/config.py</div>
+          <p>Dependency, test, lint and import-rule settings; how the synthetic book is shaped.</p>
+        </div>
+        </div>
+      </section>
+
+      <!-- the engine -->
+      <section class="blk eng engine">
+        <div class="top">
+          <div class="kk">The engine</div>
+          <h2><code>src/stress/</code></h2>
+          <p class="txt">Eleven run steps, one package each. <code>cli.py</code> calls them in order; R1 opens the run folder and R11 seals it.</p>
+        </div>
+        <div class="flow">
+
+          <div class="c1">
+            <section class="blk eng tint">
+              <div class="kk">Data ingestion <span class="tag">R2 · R3</span></div>
+              <h2>Load, check, route</h2>
+              <div class="where">ingest/ · validate/</div>
+              <ul class="pts">
+                <li><b>R2 loads the input set</b>: checks every file's hash, gives every value a type and a status (missing is never zero), applies a run specification.</li>
+                <li><b>R3 checks and routes</b>: rejects records with a reason code, sends each facility to its segment, applies the SICR triggers.</li>
+                <li><b>The schema</b>, the columns each input must have, is in <code>contracts/inputs.py</code>.</li>
+              </ul>
+              <p class="note">The only place input files are read. Every later step gets typed tables.</p>
+              <p class="lines">1,709 lines: <code>ingest/</code> 1,040, <code>validate/</code> 669</p>
+            </section>
+          </div>
+
+          <div class="ar"><i></i></div>
+
+          <div class="c3">
+            <section class="blk cf tint">
+              <div class="kk">Cash-flow generation <span class="tag">R5</span></div>
+              <h2>The contractual schedule</h2>
+              <div class="where">cashflows/</div>
+              <p class="txt" style="margin-top:4px">Each facility's balance B[k] and discount factor DF[k], from drawn balance, rate, maturity and repayment profile. <b>The same in every scenario</b>; prepayment and default come later, in EAD. <b>The only step that makes cash flows.</b></p>
+            </section>
+            <section class="blk mod tint">
+              <div class="kk">Segment risk models <span class="tag">R4 · R6</span></div>
+              <h2>PD, LGD, prepayment and EAD per segment</h2>
+              <div class="where">models/ (R4 runs them for each year and scenario) · params/ (R6)</div>
+              <table class="m">
+                <tr><th></th><th>Per segment, in code</th><th>Shared method</th><th>Per segment, settings</th></tr>
+                <tr><td>PD</td><td><code>pNN.pd()</code>: Z from GDP, unemployment, prices</td><td><code>matrix.py</code> shifts the TTC matrix by Z; <code>pd.py</code> makes PD curves</td><td>TTC matrix; ρ</td></tr>
+                <tr><td>LGD</td><td><code>pNN.lgd()</code>: Z and its sensitivity</td><td><code>lgd.py</code></td><td>each loan's TTC LGD</td></tr>
+                <tr><td>Prepay</td><td><code>pNN.prepayment()</code>: Z and its sensitivity</td><td><code>prepay.py</code></td><td>CPR<sub>TTC</sub></td></tr>
+                <tr><td>EAD</td><td class="none">none: one method for all</td><td><code>ead.py</code>: drawn + CCF × undrawn, less prepaid, on the R5 schedule</td><td>CCF</td></tr>
+              </table>
+              <div class="segs">
+                <span><b>P01</b>mortgages</span><span><b>P02</b>consumer</span><span><b>P03</b>SME</span><span><b>P04</b>commercial real estate</span><span><b>P05</b>corporate</span><span><b>P06</b>sovereigns and banks</span>
+              </div>
+            </section>
+          </div>
+
+          <div class="ar"><i></i></div>
+
+          <div class="c5">
+            <section class="blk eng tint">
+              <div class="kk">Each year 2027–29 <span class="tag">R7 · R8 · R9</span></div>
+              <h2>Projection and provisions</h2>
+              <div class="where">projection/ · ecl/ · accounting/</div>
+              <ul class="pts">
+                <li><b>R7</b> moves each facility between grades and stages.</li>
+                <li><b>R8</b> sets year-end provisions, on and off the balance sheet.</li>
+                <li><b>R9</b> turns stock into flow: the charge is closing minus opening.</li>
+              </ul>
+            </section>
+            <section class="blk eng tint">
+              <div class="kk">Output <span class="tag">R10 · R11</span></div>
+              <h2>Reports and run record</h2>
+              <div class="where">report/ · capital/ · lineage/</div>
+              <p class="txt" style="margin-top:5px">A summary, a workbook and 29 CSV reports, in a run folder <code>runs/&lt;run_id&gt;/</code> sealed with the hash of every input and output.</p>
+            </section>
+          </div>
+
+        </div>
+      </section>
+
+    </div>
+
+    <!-- Claude Code -->
+    <section class="blk cc tint claude">
+      <div class="kk">Claude Code · <code style="color:inherit">.claude/</code></div>
+      <h2>Hooks and agents</h2>
+
+      <h3>Settings <code>settings.json</code></h3>
+      <ul class="pts">
+        <li><b>Deny:</b> protected folders are never read; the spec, input sets and run folders are never edited; no force push, no deletes on GitHub.</li>
+        <li><b>Allow:</b> 48 <code>git</code>, <code>gh</code> and run commands, so an automatic factory run asks nothing.</li>
+      </ul>
+
+      <h3>Hooks <code>hooks/ · wired in settings.json</code></h3>
+      <div class="hook">
+        <div class="when">Before every tool call<code>guard_paths.py</code></div>
+        <p>Blocks protected paths, in shell commands too; locks the code-written folders in any checkout; holds the factory's agents to their roles.</p>
+      </div>
+      <div class="hook">
+        <div class="when">When Claude stops<code>test_gate.py</code></div>
+        <p>If code changed, runs the tests, the import rules and ruff, and blocks the stop until they pass.</p>
+      </div>
+
+      <h3>Agents <code>agents/</code></h3>
+      <table class="ag">
+        <tr><td class="n">planner</td><td class="md"><span>Opus 5.5</span></td><td>Reads only. Turns a GitHub issue into a plan of at most 30 lines.</td></tr>
+        <tr><td class="n">builder</td><td class="md"><span>Sonnet 5.5</span></td><td>Edits in its own worktree: tests first, then code, then a full run compared with the baseline.</td></tr>
+        <tr><td class="n">change-<br>reviewer</td><td class="md"><span>Opus 5.5</span></td><td>Reads and runs checks. Must approve every major change.</td></tr>
+      </table>
+      <p class="note">The builder runs on another model, so no model reviews its own code. Agents never commit, push or post; the session does.</p>
+
+      <h3>Skills <code>skills/</code></h3>
+      <ul class="pts">
+        <li><b><code>/improve</code></b> one major change: tests, gate, full run compared, review.</li>
+        <li><b><code>/factory</code></b> an issue through planner, builder, reviewer; <code>trail.py</code> posts each report.</li>
+      </ul>
+    </section>
+  </div>
+
+  <!-- modularity -->
+  <section class="modu">
+    <div class="verdict">
+      <div class="kk">Is it modular?</div>
+      <h2>Yes at the core. Six areas are mixed.</h2>
+      <p>The big splits are <b>enforced by checks</b> that run at every commit and in CI, not just agreed. What is mixed is mostly by design, but worth knowing before you change it.</p>
+      <ul>
+        <li><b>11</b>run steps, one package each</li>
+        <li><b>3</b>import rules, all kept</li>
+        <li><b>1</b>package holds the segment models</li>
+        <li><b>~9k</b>lines in the engine</li>
+      </ul>
+    </div>
+    <div class="apart">
+      <div class="kk">Kept apart</div>
+      <h3>What is cleanly separated</h3>
+      <ol class="f">
+        <li><b>The data build and the engine.</b> <code>foundation/</code> and <code>src/stress/</code> never import each other. <i>Import rule.</i></li>
+        <li><b>Each run step.</b> Steps share only <code>contracts/</code> (the tables they hand on) and <code>models/</code>; only <code>cli.py</code> calls them. <i>Import rule and a control test.</i></li>
+        <li><b>Data ingestion.</b> Only R1 and R2 read input files; later file reads are of sealed runs, for compare and rerun.</li>
+        <li><b>Cash flows.</b> Only R5 makes them; every other step reads B[k] and DF[k].</li>
+        <li><b>Segment logic.</b> The models of each segment are in <code>models/p01</code>–<code>p06</code>; the calculation steps hold no branch on a segment.</li>
+      </ol>
+    </div>
+    <div class="mixed">
+      <div class="kk">Mixed or spread</div>
+      <h3>Where concerns overlap</h3>
+      <ol class="f">
+        <li><b>One segment's model is in four places:</b> coefficients in <code>models/pNN.py</code>, ρ and CPR in <code>parameter_set.yaml</code>, the TTC matrix in the input set, the formulas in <code>params/</code>.</li>
+        <li><b>A segment's numbers sit in two layers.</b> ρ, k, CPR and CCF are in YAML and a run may override them; betas and sensitivities are in code, and a run can only switch model.</li>
+        <li><b>Optional analyses live inside the steps.</b> Benchmarks, recoveries, capital, NPE, climate and challenge sit in <code>params/</code>, <code>validate/</code>, <code>capital/</code>, <code>ecl/</code>, <code>report/</code>, wired in <code>cli.py</code>.</li>
+        <li><b>The opening allowances repeat the ECL maths.</b> <code>foundation/synth/allowances.py</code> has its own simple ECL, because the data build may not import the engine. Two copies can drift.</li>
+        <li><b>The control room reaches into the engine.</b> It imports from <code>ingest/</code>, <code>models/</code>, <code>projection/</code>, <code>validate/</code> and <code>lineage/</code>; no import rule covers it, only its own tests.</li>
+        <li><b>Reporting holds calculation.</b> <code>report/</code> is the largest package (1,975 lines); <code>template.py</code> recomputes provisions for the EBA template, with default template classes per segment in code.</li>
+      </ol>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <div class="around"><b class="k">Around the engine</b><span><code>foundation/</code> builds the requirement data and the input set once</span><span><code>tests/</code> unit, 36 acceptance cases, controls</span><span><code>control_room/</code> the five-step page</span><span><code>notebooks/</code></span><span><code>docs/</code> · <code>.github/</code> documents and CI</span></div>
+    <span class="src">From the code on <code>main</code>, <code>pyproject.toml</code>'s import rules, <code>.claude/</code> and <code>docs/architecture.md</code>, 20 December 2026. Line counts are Python lines in <code>src/stress/</code>. The design, <code>docs/stress-engine-code-flow.html</code>, leads.</span>
+  </footer>
+
+</main>
+</div>
+</body>
+</html>
